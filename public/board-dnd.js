@@ -46,7 +46,8 @@ const drop = async (key, col) => {
   try { options = (await postJson('/api/jira/transitions', { key })).transitions.filter((t) => column.statuses.includes(t.toId)); }
   catch (e) { C.toast(e.message); return; }
   if (!options.length) { C.toast(`No hay transición de «${item.status}» a «${column.name}»`); return; }
-  if (options.length === 1) { apply(key, options[0]); return; }
+  // a column can group several statuses ("En progreso" = En curso + Esperando por el cliente…): never guess, ask
+  if (options.length === 1 && column.statuses.length === 1) { apply(key, options[0]); return; }
   chooser.innerHTML = `<div class="box"><h3>Mover ${esc(key)} a ${esc(column.name)}</h3>
     ${options.map((t, i) => `<button class="btn" data-i="${i}">${esc(t.to)}<small>${esc(t.name)}</small></button>`).join('')}
     <button class="btn ghost" data-i="-1">Cancelar</button></div>`;
