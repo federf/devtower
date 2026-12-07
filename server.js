@@ -1243,13 +1243,13 @@ const loadClaudeLimits = async () => {
     snaps.push(snap);
   }
   const windowOf = (key) => {
-    const live = snaps.map((s) => ({ ...s.rateLimits?.[key], at: s.at })).filter((w) => w.resets_at && w.resets_at * 1000 > now);
+    const live = snaps.map((s) => ({ ...s.rateLimits?.[key], at: s.rateLimitsAt ?? s.at })).filter((w) => w.resets_at && w.resets_at * 1000 > now);
     if (!live.length) return null;
     const latestReset = Math.max(...live.map((w) => w.resets_at));
     const same = live.filter((w) => w.resets_at === latestReset);
     const newest = same.reduce((a, b) => (b.at > a.at ? b : a));
     return { usedPct: Number(newest.used_percentage) || 0, resetsAt: new Date(latestReset * 1000).toISOString(),
-      reportedAt: new Date(newest.at).toISOString() };
+      reportedAt: new Date(newest.at || now).toISOString() };
   };
   const sessions = snaps.filter((s) => now - s.at < 15 * 60_000).sort((a, b) => b.at - a.at).map((s) => ({
     id: s.session, model: s.model, project: s.cwd ? path.basename(s.cwd) : '', at: new Date(s.at).toISOString(),
