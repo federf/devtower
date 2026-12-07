@@ -57,7 +57,7 @@ const timeline = (events) => {
 
 const prLine = (p) => `<div class="tk-pr"><span class="tag ok">mergeado</span><a class="lnk" target="_blank" href="${esc(p.url)}">${esc(p.repo.split('/').pop())}#${p.number}</a><span class="clip">${esc(p.title)}</span></div>`;
 const ticketCard = (t) => `<article class="tk ${t.statusCategory === 'done' ? 'done' : ''}">
-  <header><a class="lnk" target="_blank" href="${esc(t.url || '#')}">${esc(t.key)}</a><span class="clip">${esc(t.summary || 'Sin movimiento en Jira')}</span>
+  <header><a class="lnk" target="_blank" href="${esc(t.url || '#')}">${esc(t.key)}</a><span class="clip">${esc(t.summary || 'Sin movimiento en ' + trk())}</span>
     ${t.status ? `<span class="tag ${t.statusCategory === 'done' ? 'ok' : t.statusCategory === 'indeterminate' ? 'info' : ''}">${esc(t.status)}</span>` : ''}
     ${t.hours ? `<b class="tk-h" title="Horas registradas en Clockify">${hrs(t.hours)}</b>` : ''}</header>
   ${t.prs.map(prLine).join('')}</article>`;

@@ -3,7 +3,6 @@
 const C = window.cockpit;
 const { state, api, esc, ago, $, $$, store } = C;
 
-const JIRA_BROWSE = `${window.DEVTOWER?.jiraSite || ''}/browse`;
 const TICKET_RE = new RegExp(`\\b(${window.DEVTOWER?.ticketPattern || '[A-Z][A-Z0-9]{1,9}-\\d{1,7}'})\\b`);
 
 state.jira = { items: [], fetchedAt: null, running: false, error: null };
@@ -19,8 +18,13 @@ state.nextSprint = { loading: false, error: null };
 
 // ------------------------------------------------------------------ data
 
+// which tracker a task came from (older cached tasks carry none: they belong to the cache's provider)
+const PROVIDER = { mirror: 'Mirror', jira: 'Jira' };
+window.trkOf = (key) => PROVIDER[[...state.jira.items, ...(state.jira.next?.items || [])].find((i) => i.key === key)?.provider] || trk();
+const provTag = (j) => { const p = j?.provider || state.jira.provider; return PROVIDER[p] ? `<span class="tag prov ${p}" title="Proveedor de esta tarea">${PROVIDER[p]}</span>` : ''; };
+const rememberUrls = (items = []) => items.forEach((i) => { if (i.url) window.ticketUrls.set(i.key, i.url); });
 const loadJira = async () => {
-  try { state.jira = await (await api('/api/jira')).json(); } catch (e) { state.jira.error = e.message; }
+  try { state.jira = await (await api('/api/jira')).json(); rememberUrls(state.jira.items); rememberUrls(state.jira.next?.items); } catch (e) { state.jira.error = e.message; }
   C.render();
 };
 
@@ -180,7 +184,7 @@ const dayPlan = (inboxItems) => {
   if (!phases.length) return '';
   const total = phases.reduce((a, [, , rows]) => a + rows.reduce((x, r) => x + r.min, 0), 0);
   state.dayPlanText = phases.map(([title, , rows]) => `${title}\n${rows.map((r) => `- (~${r.min} min) ${r.text}`).join('\n')}`).join('\n\n');
-  return `<div class="dayplan"><div class="sect-head"><h3>Plan sugerido para hoy</h3><span class="count">~${fmtMin(total)}</span><em>Ordenado con lo que tenés pendiente en Slack, PRs y Jira · tiempos aproximados</em>
+  return `<div class="dayplan"><div class="sect-head"><h3>Plan sugerido para hoy</h3><span class="count">~${fmtMin(total)}</span><em>Ordenado con lo que tenés pendiente en Slack, PRs y ${trk()} · tiempos aproximados</em>
     <button class="btn sm" data-act="plan-claude" title="Abre un hilo con este plan para que Claude lo ajuste con vos (no edita nada)">✦ Ajustar con Claude</button></div>
     ${phases.map(([title, why, rows]) => `<div class="dp-phase"><div class="dp-h"><b>${title}</b><em>~${fmtMin(rows.reduce((x, r) => x + r.min, 0))}</em><span>${why}</span></div><div class="list-wide">${rows.map((r) => r.html).join('')}</div></div>`).join('')}</div>`;
 };
@@ -206,7 +210,7 @@ const renderToday = () => {
   const section = (n, title, hint) => (by(n).length ? `${sectionHead(title, by(n).length, hint)}<div class="list-wide">${by(n).map(rowHtml).join('')}</div>` : '');
   const live = running();
   return `
-    ${window.DEVTOWER?.configured === false ? '<div class="banner"><b>Primera vez acá</b><p>Vinculá GitHub, Jira y Slack para ver tus pendientes.</p><button class="btn sm primary" data-go="settings">Configurar devtower</button></div>' : ''}
+    ${window.DEVTOWER?.configured === false ? '<div class="banner"><b>Primera vez acá</b><p>Vinculá GitHub, ' + trk() + ' y Slack para ver tus pendientes.</p><button class="btn sm primary" data-go="settings">Configurar devtower</button></div>' : ''}
     <div class="hero"><div><h2>${hello}${window.DEVTOWER?.userName ? `, ${esc(window.DEVTOWER.userName)}` : ''}</h2><p>${date} · ${lead}</p></div></div>
     <div class="kpis">
       ${kpi(urgent, 'urgente', urgent ? 'bad' : '', 'prs')}
@@ -215,13 +219,13 @@ const renderToday = () => {
       ${kpi(buildTasks().filter((t) => t.jira?.statusCategory === 'indeterminate').length, 'tareas en curso', '', 'tasks')}
     </div>
     ${dayPlan(all)}
-    <div class="sources">${sourceBtn('prs', 'PRs', state.prs?.fetchedAt, false)}${sourceBtn('slack', 'Slack', state.slack.fetchedAt, state.slack.running)}${sourceBtn('jira', 'Jira', state.jira.fetchedAt, state.jira.running)}</div>
+    <div class="sources">${sourceBtn('prs', 'PRs', state.prs?.fetchedAt, false)}${state.slack.disabled ? '' : sourceBtn('slack', 'Slack', state.slack.fetchedAt, state.slack.running)}${state.jira.disabled ? '' : sourceBtn('jira', trk(), state.jira.fetchedAt, state.jira.running)}</div>
     ${ageSeg}
     ${live.length ? `${sectionHead('Claude trabajando ahora', live.length)}<div class="list-wide">${live.map((t) => `<div class="card link" data-act="open-thread" data-id="${t.id}"><i class="dot run"></i><span>${esc(t.title)}</span><em>${esc(t.project)}</em></div>`).join('')}</div>` : ''}
     ${section(1, 'Urgente', 'Bloquea tu trabajo o el de otros')}
     ${section(2, 'Para hoy', 'Reviews, menciones y comentarios')}
     ${section(3, 'Cuando puedas', 'Listo para mergear, DMs y tareas sin movimiento')}
-    ${items.length === 0 ? emptyState('◎', state.slack.error || state.jira.error ? 'No se pudieron comprobar todos los pendientes' : 'Todo al día', state.slack.error || state.jira.error ? 'Una consulta falló. Se conservan los datos guardados; revisá el mensaje en Slack o Tareas.' : state.slack.fetchedAt && state.prs ? 'No hay nada pendiente en PRs, Slack ni Jira.' : 'Todavía faltan datos: actualizá las fuentes de arriba.') : ''}
+    ${items.length === 0 ? emptyState('◎', state.slack.error || state.jira.error ? 'No se pudieron comprobar todos los pendientes' : 'Todo al día', state.slack.error || state.jira.error ? 'Una consulta falló. Se conservan los datos guardados; revisá el mensaje en Slack o Tareas.' : state.slack.fetchedAt && state.prs ? 'No hay nada pendiente en PRs, Slack ni ' + trk() + '.' : 'Todavía faltan datos: actualizá las fuentes de arriba.') : ''}
     ${state.threads.length ? `${sectionHead('Hilos recientes', Math.min(5, state.threads.filter((t) => !t.scheduled).length), 'Seguí donde lo dejaste')}<div class="list-wide">${state.threads.filter((t) => !t.scheduled).slice(0, 5).map((t) => `<div class="card link" data-act="open-thread" data-id="${t.id}"><i class="dot ${t.running ? 'run' : ''}"></i><span>${esc(t.title)}</span><em>${esc(t.project)} · ${ago(t.updatedAt)}</em></div>`).join('')}</div>` : ''}`;
 };
 
@@ -250,12 +254,12 @@ const subtasksHtml = (subs = []) => {
   const done = subs.filter((s) => s.statusCategory === 'done').length;
   return `<h4>Subtareas <b>${done}/${subs.length}</b></h4>
     <div class="sprint-progress" title="${done} de ${subs.length} hechas"><i style="width:${Math.round((done / subs.length) * 100)}%"></i></div>
-    <div class="subtasks">${subs.map((s) => `<div class="subtask"><a class="key" target="_blank" href="${JIRA_BROWSE}/${esc(s.key)}" title="Abrir en Jira">${esc(s.key)}</a><span class="${s.statusCategory === 'done' ? 'done' : ''}">${esc(s.summary)}</span><span class="tag ${s.statusCategory === 'indeterminate' ? 'info' : ''}">${esc(s.status)}</span></div>`).join('')}</div>`;
+    <div class="subtasks">${subs.map((s) => `<div class="subtask"><a class="key" target="_blank" href="${ticketUrl(esc(s.key))}" title="Abrir en ${trkOf(s.key)}">${esc(s.key)}</a>${provTag(s)}<span class="${s.statusCategory === 'done' ? 'done' : ''}">${esc(s.summary)}</span><span class="tag ${s.statusCategory === 'indeterminate' ? 'info' : ''}">${esc(s.status)}</span></div>`).join('')}</div>`;
 };
 const previewHtml = (key) => {
   if (!state.preview.open.has(key)) return '';
   const d = state.preview.data[key] || { loading: true };
-  if (d.loading) return '<div class="tpreview"><p class="note">Cargando detalle de Jira…</p></div>';
+  if (d.loading) return '<div class="tpreview"><p class="note">Cargando detalle de ' + trk() + '…</p></div>';
   if (d.error) return `<div class="tpreview"><p class="note err">${esc(d.error)}</p><button class="btn sm" data-act="task-preview-reload">Reintentar</button></div>`;
   const i = d.issue;
   const meta = [i.reporter?.name && `Reportó ${esc(i.reporter.name)}`, i.assignee?.name && `Asignada a ${esc(i.assignee.name)}`, i.parent && `Padre ${esc(i.parent.key)} · ${esc(i.parent.summary)}`, i.labels.length && `Labels: ${i.labels.map(esc).join(', ')}`].filter(Boolean).join(' · ');
@@ -282,7 +286,7 @@ const hierarchy = (list) => {
 // subtask of a sprint task that is not in the active sprint: Jira leaves it out of the board
 const sprintGap = (j) => (j?.viaParent && j.sprint?.state !== 'active' ? (j.sprint ? `En otro sprint: ${j.sprint.name}` : 'Sin sprint') : '');
 // one click: put the subtask in the active sprint (shown only for subtasks with no sprint at all)
-const sprintFix = (j) => (!j.sprint ? `<span class="tag nosprint-fix" role="button" tabindex="0" data-act="task-sprint" data-key="${esc(j.key)}" title="Agregar ${esc(j.key)} al sprint activo en Jira">＋ Sprint actual</span>` : '');
+const sprintFix = (j) => (!j.sprint && j.provider !== 'mirror' ? `<span class="tag nosprint-fix" role="button" tabindex="0" data-act="task-sprint" data-key="${esc(j.key)}" title="Agregar ${esc(j.key)} al sprint activo en ${trkOf(j.key)}">＋ Sprint actual</span>` : '');
 const nestedIn = (t, list) => !!t.jira?.parent && list.some((o) => o.key === t.jira.parent);
 
 const taskCard = (t, list = []) => {
@@ -293,18 +297,18 @@ const taskCard = (t, list = []) => {
   ].join('');
   const has = t.threads.length > 0;
   return `<div class="card task ${nestedIn(t, list) ? 'sub' : ''}" data-task="${esc(t.key)}">
-    <div class="t">${nestedIn(t, list) ? '<span class="sub-arrow" title="Subtarea">↳</span>' : ''}<a class="key" target="_blank" href="${JIRA_BROWSE}/${t.key}" title="Abrir en Jira">${esc(t.key)}</a><span>${j ? esc(j.summary) : esc(t.prs[0]?.title || t.threads[0]?.title || '')}</span></div>
-    <div class="m">${j ? `<span class="tag ${statusCls(j)}" title="Estado en Jira">${esc(j.status)}</span><span class="tag" title="Prioridad">${esc(j.priority || '')}</span><span class="tag" title="Tipo de issue">${esc(j.type || '')}</span>${sprintGap(j) ? `<span class="tag nosprint" title="Esta subtarea no está en el sprint activo de su tarea padre">⚠ ${esc(sprintGap(j))}</span>${sprintFix(j)}` : ''}${j.assignee ? `<span class="tag" title="Asignada a">${esc(j.assignee)}</span>` : ''}${j.parent && !nestedIn(t, list) ? `<span class="tag" title="Tarea padre">↳ ${esc(j.parent)}</span>` : ''}<span>${j.updated ? `actualizada ${ago(j.updated)}` : ''}</span>` : '<span class="tag" title="Esta tarea no está en tu lista de Jira (no asignada o ya cerrada): se detectó por tus hilos y PRs">detectada en hilos/PRs</span>'}</div>
+    <div class="t">${nestedIn(t, list) ? '<span class="sub-arrow" title="Subtarea">↳</span>' : ''}<a class="key" target="_blank" href="${ticketUrl(t.key)}" title="Abrir en ${trkOf(t.key)}">${esc(t.key)}</a><span>${j ? esc(j.summary) : esc(t.prs[0]?.title || t.threads[0]?.title || '')}</span></div>
+    <div class="m">${j ? `${provTag(j)}<span class="tag ${statusCls(j)}" title="Estado en ${trkOf(j.key)}">${esc(j.status)}</span><span class="tag" title="Prioridad">${esc(j.priority || '')}</span><span class="tag" title="Tipo de issue">${esc(j.type || '')}</span>${sprintGap(j) ? `<span class="tag nosprint" title="Esta subtarea no está en el sprint activo de su tarea padre">⚠ ${esc(sprintGap(j))}</span>${sprintFix(j)}` : ''}${j.assignee ? `<span class="tag" title="Asignada a">${esc(j.assignee)}</span>` : ''}${j.parent && !nestedIn(t, list) ? `<span class="tag" title="Tarea padre">↳ ${esc(j.parent)}</span>` : ''}<span>${j.updated ? `actualizada ${ago(j.updated)}` : ''}</span>` : '<span class="tag" title="Esta tarea no está en tu lista de ' + trk() + ' (no asignada o ya cerrada): se detectó por tus hilos y PRs">detectada en hilos/PRs</span>'}</div>
     ${links ? `<div class="links">${links}</div>` : ''}
     <div class="acts">
-      ${has ? btn('task-continue', 'Continuar hilo', true, 'Abrir el hilo más reciente de esta tarea') : btn('task-start', 'Empezar con Claude', true, 'Nuevo hilo con el ticket como contexto: Claude lo lee en Jira y propone un plan (modo Plan, no edita)')}
+      ${has ? btn('task-continue', 'Continuar hilo', true, 'Abrir el hilo más reciente de esta tarea') : btn('task-start', 'Empezar con Claude', true, 'Nuevo hilo con el ticket como contexto: Claude lo lee en ' + trkOf(t.key) + ' y propone un plan (modo Plan, no edita)')}
       ${has ? btn('task-start', 'Nuevo hilo', false, 'Nuevo hilo con el ticket como contexto (modo Plan)') : ''}
-      ${j ? btn('task-comment', 'Comentar', false, 'Publicar un comentario en el ticket de Jira (con confirmación)') : ''}
-      ${j ? btn('task-transition', 'Mover estado', false, 'Cambiar el estado del ticket en Jira (con confirmación)') : ''}
+      ${j ? btn('task-comment', 'Comentar', false, 'Publicar un comentario en el ticket de ' + trkOf(t.key) + ' (con confirmación)') : ''}
+      ${j ? btn('task-transition', 'Mover estado', false, 'Cambiar el estado del ticket en ' + trkOf(t.key) + ' (con confirmación)') : ''}
       ${btn('task-logs', 'Logs', false, 'Nuevo hilo para investigar logs de producción con las herramientas de logs que tenga Claude, solo lectura')}
       ${j ? C.timerButton?.(t.key) || '' : ''}
       ${j ? btn('task-deploy', '🚀 ¿En prod?', false, 'Busca los PRs de la tarea y sus subtareas y corre tu comando de verificación de deploy en cada uno') : ''}
-      ${j ? btn('task-preview', state.preview.open.has(t.key) ? '▴ Ocultar detalle' : '👁 Detalle', false, 'Ver descripción y comentarios de Jira sin salir de devtower') : ''}
+      ${j ? btn('task-preview', state.preview.open.has(t.key) ? '▴ Ocultar detalle' : '👁 Detalle', false, 'Ver descripción y comentarios de ' + trkOf(t.key) + ' sin salir de devtower') : ''}
     </div>
     ${j ? previewHtml(t.key) : ''}
     ${C.deployPanel?.(t.key) || ''}
@@ -314,7 +318,7 @@ const taskCard = (t, list = []) => {
 const loadNextSprint = async () => {
   Object.assign(state.nextSprint, { loading: true, error: null });
   C.render();
-  try { state.jira.next = (await postJson('/api/jira/next', {})).next; } catch (e) { state.nextSprint.error = e.message; }
+  try { state.jira.next = (await postJson('/api/jira/next', {})).next; rememberUrls(state.jira.next?.items); } catch (e) { state.nextSprint.error = e.message; }
   state.nextSprint.loading = false;
   C.render();
 };
@@ -327,7 +331,7 @@ const sprintHead = (sprint, list, { refresh = false } = {}) => {
   const when = sprint.state === 'active' ? (days > 0 ? `quedan ${days} ${days === 1 ? 'día' : 'días'}` : 'termina hoy') : `empieza el ${dayLabel(sprint.start)}`;
   return `<div class="sprint-head"><div><b>${esc(sprint.name)}</b><span>${dayLabel(sprint.start)} → ${dayLabel(sprint.end)} · ${when}</span></div>
     <div class="sprint-progress" title="${done} de ${list.length} hechas"><i style="width:${list.length ? Math.round((done / list.length) * 100) : 0}%"></i></div>
-    <em>${done}/${list.length} hechas</em>${refresh ? '<button class="btn sm ghost" data-act="next-sprint-refresh" title="Volver a consultar el próximo sprint en Jira">↻</button>' : ''}</div>`;
+    <em>${done}/${list.length} hechas</em>${refresh ? '<button class="btn sm ghost" data-act="next-sprint-refresh" title="Volver a consultar el próximo sprint en ' + trk() + '">↻</button>' : ''}</div>`;
 };
 
 // ------------------------------------------------------------------ board (Jira swimlanes + columns)
@@ -364,11 +368,12 @@ const renderBoard = (tasks, board) => {
       const deployCol = /deploy/i.test(c.name) && list.length;
       return `<section class="kcol" data-col="${ci}"><header><span>${esc(c.name)}</span>${deployCol ? `<button class="btn sm ghost" data-act="deploy-column" data-keys="${esc(list.map((t) => t.key).join(','))}" title="Verificar con tu script si estas tareas ya están en prod">🚀</button>` : ''}<b>${list.length}</b></header>${list.map((t) => boardCard(t, t.key === state.taskSel, list)).join('') || '<div class="kempty">—</div>'}</section>`;
     }).join('')}</div>
-    ${hidden.length ? `<p class="note">${hidden.length} ${hidden.length === 1 ? 'tarea' : 'tareas'} en un estado que el tablero no muestra (${esc([...new Set(hidden.map((t) => t.jira.status))].join(', '))}): ${hidden.map((t) => `<a class="lnk" target="_blank" href="${JIRA_BROWSE}/${t.key}">${esc(t.key)}</a>`).join(' · ')}</p>` : ''}`;
+    ${hidden.length ? `<p class="note">${hidden.length} ${hidden.length === 1 ? 'tarea' : 'tareas'} en un estado que el tablero no muestra (${esc([...new Set(hidden.map((t) => t.jira.status))].join(', '))}): ${hidden.map((t) => `<a class="lnk" target="_blank" href="${ticketUrl(t.key)}">${esc(t.key)}</a>`).join(' · ')}</p>` : ''}`;
 };
 
 const renderTasks = () => {
   const jr = state.jira;
+  if (jr.disabled) return emptyState('☰', 'Tareas desactivadas', 'Activá Mirror o Jira en Config → Integraciones para ver tus tareas.');
   const scopes = [['sprint', 'Sprint activo'], ['next', 'Próximo sprint'], ['all', 'Todas']];
   const filters = [['withpr', '⑂ Con PR'], ['nothread', 'Sin hilo']];
   const scope = state.taskScope;
@@ -384,7 +389,7 @@ const renderTasks = () => {
   const done = hierarchy(tasks.filter((t) => t.jira?.statusCategory === 'done').sort(sortFn));
   const detected = tasks.filter((t) => !t.jira);
   const board = scope !== 'all' && jr.board && tasks.some((t) => Number.isInteger(t.jira?.lane)) ? jr.board : null;
-  const doneList = done.length ? `${sectionHead('Hechas', done.length)}<div class="done-list">${done.map((t) => `<a target="_blank" href="${JIRA_BROWSE}/${t.key}"><b>${esc(t.key)}</b><span>${esc(t.jira.summary)}</span><em>${esc(t.jira.status)}</em></a>`).join('')}</div>` : '';
+  const doneList = done.length ? `${sectionHead('Hechas', done.length)}<div class="done-list">${done.map((t) => `<a target="_blank" href="${ticketUrl(t.key)}"><b>${esc(t.key)}</b><span>${esc(t.jira.summary)}</span><em>${esc(t.jira.status)}</em></a>`).join('')}</div>` : '';
   const ns = state.nextSprint;
   // caché del próximo sprint guardado sin carriles (versión vieja): se recarga una vez para armar el tablero
   if (scope === 'next' && jr.board && nextItems.length && !nextItems.some((i) => Number.isInteger(i.lane)) && !ns.loading && !ns.relaned) {
@@ -394,7 +399,7 @@ const renderTasks = () => {
   const scopeHead = scope === 'sprint'
     ? (sprintItems.length ? sprintHead(sprintItems[0].sprint, sprintItems) : jr.fetchedAt ? emptyState('🏁', 'Sin sprint activo', 'No tenés tareas en un sprint abierto. Mirá «Todas».') : '')
     : scope === 'next'
-      ? (ns.loading ? '<div class="banner">Consultando el próximo sprint en Jira…</div>'
+      ? (ns.loading ? '<div class="banner">Consultando el próximo sprint en ' + trk() + '…</div>'
         : ns.error ? `<div class="banner err" role="alert"><b>No se pudo cargar el próximo sprint</b><p>${esc(ns.error)}</p></div>`
           : !jr.next ? emptyState('⏭', 'Próximo sprint', 'Se consulta solo cuando lo pedís.', '<button class="btn primary" data-act="next-sprint-refresh">Cargar próximo sprint</button>')
             : jr.next.sprint ? sprintHead(jr.next.sprint, nextItems, { refresh: true }) + `<div class="note">Consultado ${ago(jr.next.fetchedAt)}</div>`
@@ -406,9 +411,9 @@ const renderTasks = () => {
       <div class="seg">${scopes.map(([k, l]) => `<button class="${scope === k ? 'on' : ''}" data-act="task-scope" data-s="${k}">${l}</button>`).join('')}</div>
       ${filters.map(([k, l]) => `<button class="chip ${state.taskFilter === k ? 'on' : ''}" data-act="task-filter" data-f="${k}" aria-pressed="${state.taskFilter === k}">${l}</button>`).join('')}
       <span class="spacer"></span>
-      ${sourceBtn('jira', 'Jira', jr.fetchedAt, jr.running)}
+      ${sourceBtn('jira', trk(), jr.fetchedAt, jr.running)}
     </div>
-    ${jr.error ? `<div class="banner err" role="alert"><b>${jr.errorCode === 'claude_usage_limit' ? 'Límite de Claude alcanzado' : 'No se pudo actualizar Jira'}</b><p>${esc(jr.error)}</p><span>${jr.fetchedAt ? 'Se conservan las tareas de la última consulta exitosa.' : 'Todavía no hay tareas guardadas para mostrar.'}</span></div>` : ''}
+    ${jr.error ? `<div class="banner err" role="alert"><b>${jr.errorCode === 'claude_usage_limit' ? 'Límite de Claude alcanzado' : 'No se pudo actualizar ' + trk()}</b><p>${esc(jr.error)}</p><span>${jr.fetchedAt ? 'Se conservan las tareas de la última consulta exitosa.' : 'Todavía no hay tareas guardadas para mostrar.'}</span></div>` : ''}
     ${jr.running && jr.source !== 'api' ? '<div class="banner">Claude está leyendo tus tareas de Jira… (puede tardar 1–2 min)</div>' : ''}
     ${!jr.fetchedAt && !jr.running ? emptyState('☰', 'Todavía no cargaste tus tareas', 'Claude las lee de Jira con tu conector Atlassian (solo lectura) y las vincula con tus hilos y PRs.', '<button class="btn primary" data-act="src-refresh" data-src="jira">Cargar mis tareas de Jira</button>') : ''}
     ${scopeHead}
@@ -416,7 +421,7 @@ const renderTasks = () => {
     ${group('En curso', active, 'Tareas asignadas a vos en progreso o en revisión')}
     ${group('Por hacer', todo)}
     ${doneList}
-    ${group('Detectadas en hilos y PRs', detected, 'No están en tu lista de Jira')}`}
+    ${group('Detectadas en hilos y PRs', detected, 'No están en tu lista de ' + trk())}`}
     ${jr.fetchedAt && !jr.error && tasks.length === 0 && (scope === 'all' || source.length) ? emptyState('🔎', 'Sin resultados', 'Probá otro filtro o limpiá la búsqueda.') : ''}`;
 };
 
@@ -437,7 +442,7 @@ const renderComment = () => {
   const dis = m.busy ? 'disabled' : '';
   openModal(`<h2>Comentar en ${esc(m.key)}</h2>
     ${m.stage === 'confirm'
-    ? `<p class="note">Se va a publicar este comentario en <b>${esc(m.key)}</b> con tu usuario de Jira. Es visible para todo el equipo.</p><blockquote>${esc(m.text)}</blockquote>`
+    ? `<p class="note">Se va a publicar este comentario en <b>${esc(m.key)}</b> con tu usuario de ${trkOf(m.key)}. Es visible para todo el equipo.</p><blockquote>${esc(m.text)}</blockquote>`
     : `<textarea id="cm-text" rows="6" placeholder="Escribí el comentario…" ${dis}>${esc(m.text)}</textarea>`}
     ${m.error ? `<div class="banner err">${esc(m.error)}</div>` : ''}
     <div class="acts end">
@@ -474,7 +479,7 @@ const postJson = async (url, body) => {
 const taskByKey = (key) => buildTasks().find((t) => t.key === key);
 const taskCtx = (t) => ({
   label: t.key,
-  text: `Tarea Jira ${t.key}${t.jira ? ` "${t.jira.summary}" — estado: ${t.jira.status}, prioridad: ${t.jira.priority}, tipo: ${t.jira.type}` : ''} (${JIRA_BROWSE}/${t.key}).${t.prs.length ? ` PRs relacionados: ${t.prs.map((p) => p.url).join(', ')}.` : ''}`,
+  text: `Tarea ${trkOf(t.key)} ${t.key}${t.jira ? ` "${t.jira.summary}" — estado: ${t.jira.status}, prioridad: ${t.jira.priority}, tipo: ${t.jira.type}` : ''} (${ticketUrl(t.key)}).${t.prs.length ? ` PRs relacionados: ${t.prs.map((p) => p.url).join(', ')}.` : ''}`,
 });
 const taskCwd = (t) => t.prs.find((p) => p.localDir)?.localDir || t.threads[0]?.cwd || C.knownCwds()[0];
 const setMode = (mode) => { const tab = C.activeTab(); if (tab && !tab.sessionId) { tab.mode = mode; C.persistTabs(); C.renderDock(false); } };
@@ -501,7 +506,7 @@ document.addEventListener('click', async (e) => {
     case 'task-lane': state.taskLane = el.dataset.lane; state.taskSel = null; store.set('taskLane', state.taskLane); C.render(); break;
     case 'task-select': state.taskSel = state.taskSel === el.dataset.key && !state.taskMin ? null : el.dataset.key; state.taskMin = false; if (state.taskSel) openPreview(state.taskSel); C.render(); break;
     case 'plan-claude':
-      if (state.dayPlanText) C.addContext({ label: 'Plan del día', text: `Plan sugerido de hoy (generado por devtower con mis pendientes de Slack, PRs y Jira):\n\n${state.dayPlanText}` },
+      if (state.dayPlanText) C.addContext({ label: 'Plan del día', text: `Plan sugerido de hoy (generado por devtower con mis pendientes de Slack, PRs y ${trk()}):\n\n${state.dayPlanText}` },
         { draft: 'Revisá este plan del día y ajustalo: decime qué haría primero, qué puede esperar y qué podría delegar o descartar. No edites nada, solo proponé el orden.' });
       break;
     case 'task-close': e.stopPropagation(); state.taskSel = null; state.taskMin = false; C.render(); break;
@@ -513,7 +518,7 @@ document.addEventListener('click', async (e) => {
     case 'task-start': {
       const t = task();
       if (!t) break;
-      C.addContext(taskCtx(t), { cwd: taskCwd(t), draft: 'Leé el ticket con el MCP de Jira y proponé un plan de implementación. No edites nada hasta que yo lo apruebe.' });
+      C.addContext(taskCtx(t), { cwd: taskCwd(t), draft: 'Leé el ticket con el MCP de ' + trkOf(t.key) + ' y proponé un plan de implementación. No edites nada hasta que yo lo apruebe.' });
       setMode('plan');
       break;
     }

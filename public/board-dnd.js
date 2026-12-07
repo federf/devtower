@@ -41,7 +41,7 @@ const drop = async (key, col) => {
   const column = columns()[col];
   const item = items().find((i) => i.key === key);
   if (!column || !item || columnOf(item.statusId) === col) return;
-  if (state.jira.source !== 'api') { C.toast('Arrastrar requiere el token de Jira (Config)'); return; }
+  if (state.jira.source !== 'api') { C.toast('Arrastrar requiere el token de ' + trk() + ' (Config)'); return; }
   let options;
   try { options = (await postJson('/api/jira/transitions', { key })).transitions.filter((t) => column.statuses.includes(t.toId)); }
   catch (e) { C.toast(e.message); return; }

@@ -12,7 +12,7 @@ let busy = '';
 let tab = C.store.get('casesTab', 'ready');
 let landed = false;
 const ICON = { slack: '#', gmail: '✉', pr: '⑂', jira: '☰' };
-const SRC = { slack: 'Slack', gmail: 'Gmail', pr: 'GitHub', jira: 'Jira' };
+const SRC = { slack: 'Slack', gmail: 'Gmail', pr: 'GitHub', jira: trk() };
 
 const getJson = async (url, body) => {
   const res = await api(url, body);

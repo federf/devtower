@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { CONFIG_DIR, CONFIG_FILE, DEFAULTS } from './config.js';
 import { readSecret, removeSecret, storeSecret } from './secrets.js';
+import { createMirror } from './mirror.js';
 
 // Settings view backend + shared validation used by scripts/setup.mjs.
 // Tokens go in (to be validated and stored) but never come back out.
@@ -31,6 +32,12 @@ export const jiraSuggestions = async ({ site, email, token }, fetchImpl = fetch)
   const projects = [...new Set((res.issues || []).map((i) => i.key.split('-')[0]))];
   const labels = [...new Set((res.issues || []).flatMap((i) => i.fields?.labels || []))];
   return { projects, labels, ticketPattern: projects.length ? `(?:${projects.join('|')})-\\d{1,7}` : DEFAULTS.jira.ticketPattern };
+};
+
+export const validateMirror = async ({ site, token, userName }, fetchImpl = fetch) => {
+  const mirror = createMirror({ site, userName, fetchImpl, readSecret: async () => ({ password: token }) });
+  const projects = await mirror.projects().catch((e) => { throw fail(e.message, 502); });
+  return { projects: projects.map((p) => p.key) };
 };
 
 export const validateSlack = async (token, fetchImpl = fetch) => {
@@ -65,6 +72,9 @@ const sanitize = (body, current) => {
     }
     if ('coreRepos' in body.github) next.github.coreRepos = strList(body.github.coreRepos, /^[\w.-]+$/, 20);
   }
+  if (body.providers && typeof body.providers === 'object') {
+    for (const k of Object.keys(DEFAULTS.providers)) if (body.providers[k] && 'enabled' in body.providers[k]) next.providers[k].enabled = Boolean(body.providers[k].enabled);
+  }
   if (body.jira) {
     if ('site' in body.jira) {
       const site = str(body.jira.site, 200).replace(/\/+$/, '');
@@ -78,6 +88,16 @@ const sanitize = (body, current) => {
       next.jira.ticketPattern = pattern;
     }
     if ('supportLabels' in body.jira) next.jira.supportLabels = strList(body.jira.supportLabels, /^[\w.:-]+$/);
+  }
+  if (body.mirror && 'site' in body.mirror) {
+    const site = str(body.mirror.site, 200).replace(/\/+$/, '');
+    if (site && !/^https:\/\/[\w.-]+(:\d+)?$/.test(site)) throw fail('El sitio de Mirror debe ser https://mirror.tu-empresa.com');
+    next.mirror.site = site; // optional: empty until the user fills it in
+  }
+  if (body.mirror && 'issueUrl' in body.mirror) {
+    const tpl = str(body.mirror.issueUrl, 300);
+    if (tpl && (!/^https?:\/\//.test(tpl.replace('{site}', 'https://x')) || !tpl.includes('{key}'))) throw fail('El enlace de tareas debe ser una URL con {key}, ej. {site}/browse/{key}');
+    next.mirror.issueUrl = tpl;
   }
   if (body.deployCheck) {
     if ('command' in body.deployCheck) next.deployCheck.command = str(body.deployCheck.command, 500);
@@ -131,7 +151,7 @@ const writeRaw = (cfg) => {
 };
 
 export const createSettings = ({ loadConfig, forget, gh = 'gh', fetchImpl = fetch }) => {
-  const editable = (c) => ({ user: c.user, reposDir: c.reposDir, github: c.github, jira: { site: c.jira.site, email: c.jira.email, ticketPattern: c.jira.ticketPattern, supportLabels: c.jira.supportLabels },
+  const editable = (c) => ({ user: c.user, providers: c.providers, mirror: { site: c.mirror.site, issueUrl: c.mirror.issueUrl }, reposDir: c.reposDir, github: c.github, jira: { site: c.jira.site, email: c.jira.email, ticketPattern: c.jira.ticketPattern, supportLabels: c.jira.supportLabels },
     deployCheck: c.deployCheck, links: c.links, logs: c.logs, notify: c.notify, workweek: c.workweek, cases: c.cases, gmail: c.gmail });
 
   const status = async () => {
@@ -140,6 +160,7 @@ export const createSettings = ({ loadConfig, forget, gh = 'gh', fetchImpl = fetc
       run(gh, ['--version']), run(gh, ['api', 'user', '--jq', '.login']), run(gh, ['api', 'user/orgs', '--jq', '.[].login']),
       run('claude', ['--version']), readSecret('jira'), readSecret('slack'), readSecret('clockify'),
     ]);
+    const mirror = { linked: Boolean(await readSecret('mirror')) };
     const clockify = { linked: false };
     if (clockifyKey) {
       try { Object.assign(clockify, { linked: true, user: (await validateClockify(clockifyKey.password, fetchImpl)).name }); }
@@ -158,7 +179,7 @@ export const createSettings = ({ loadConfig, forget, gh = 'gh', fetchImpl = fetc
     return {
       file: CONFIG_FILE, configured: c.configured, config: editable(c),
       github: { installed: Boolean(ghVersion), user: ghUser, orgs: orgs ? orgs.split('\n').filter(Boolean) : [] },
-      jira, slack, clockify, claude: { installed: Boolean(claude), version: claude || '' },
+      jira, slack, clockify, mirror, claude: { installed: Boolean(claude), version: claude || '' },
     };
   };
 
@@ -199,11 +220,19 @@ export const createSettings = ({ loadConfig, forget, gh = 'gh', fetchImpl = fetc
       forget();
       return { user: me.name, where };
     }
+    if (name === 'mirror') {
+      const c = loadConfig();
+      if (!c.mirror.site) throw fail('Completá y guardá el sitio de Mirror antes de vincular');
+      const found = await validateMirror({ site: c.mirror.site, token: secret, userName: c.user.name }, fetchImpl);
+      const where = await storeSecret('mirror', secret);
+      forget();
+      return { user: `${found.projects.length} proyectos`, where };
+    }
     throw fail('Integración desconocida');
   };
 
   const unlink = async (name) => {
-    if (!['jira', 'slack', 'clockify'].includes(name)) throw fail('Integración desconocida');
+    if (!['jira', 'slack', 'clockify', 'mirror'].includes(name)) throw fail('Integración desconocida');
     await removeSecret(name);
     forget();
   };

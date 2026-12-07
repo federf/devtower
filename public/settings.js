@@ -65,10 +65,14 @@ const tokenRow = (name, label, linked, extra = '') => `<div class="stoken">
 // what each integration enables, what it needs and what it does with your data
 const ABOUT = {
   github: {
-    what: 'Tus PRs y los que te toca revisar, sus validaciones de CI, el estado de master y tus métricas. También encuentra los PRs de cada tarea de Jira.',
+    what: 'Tus PRs y los que te toca revisar, sus validaciones de CI, el estado de master y tus métricas. También encuentra los PRs de cada tarea de ' + trk() + '.',
     details: ['Usa la sesión de GitHub CLI (<code>gh auth login</code>): devtower no guarda ningún token de GitHub.',
       'Solo lee. No comenta, aprueba ni mergea: esas acciones las hacés vos en GitHub o con Claude cuando lo pedís.',
       'Se actualiza solo cada 5 minutos.'],
+  },
+  mirror: {
+    what: 'La sección Tareas leída desde Mirror (Bemmoly), el tracker que reemplaza a Jira. Solo lectura.',
+    details: ['Necesita estar en la VPN y un token personal de Bemmoly. Tiene exactamente tus permisos.', 'No comenta, no mueve estados ni cierra tareas. Si está activo, tiene prioridad sobre Jira.'],
   },
   jira: {
     what: 'La sección Tareas: tu sprint como el tablero de Jira, el próximo sprint, comentar, mover estado (también arrastrando), verificar deploy y cerrar tareas.',
@@ -106,14 +110,14 @@ const ABOUT = {
       'Los PRs de repos que no están en la lista se marcan como «mergeado» sin verificar.'],
   },
   notify: {
-    what: 'Te avisa cuando algo espera tu respuesta: mensajes y menciones en Slack, comentarios en tus tareas de Jira, cambios pedidos o CI rojo en tus PRs, reviews pedidas, master roto y hilos de Claude que terminaron.',
+    what: 'Te avisa cuando algo espera tu respuesta: mensajes y menciones en Slack, comentarios en tus tareas de ' + trk() + ', cambios pedidos o CI rojo en tus PRs, reviews pedidas, master roto y hilos de Claude que terminaron.',
     details: ['Revisa cada minuto con consultas livianas. La primera vez solo registra lo existente: no te avisa de lo viejo.',
       'Todo es opt-in: activá abajo las fuentes que quieras. Las activadas aparecen en 🔔 (y el número en el título de la pestaña); la notificación de macOS es opcional.',
       'Llegan como notificaciones de macOS a nombre de devtower (se compila con <code>npm run notifier</code>, sin paquetes). Si macOS las bloquea, avisa el navegador mientras devtower está abierto.'],
   },
   workweek: {
     what: 'Tu semana laboral para las métricas: qué días y en qué horario trabajás. Las horas registradas fuera de eso se muestran como extra, y los tiempos de PRs y tareas dejan de contar los días no laborables.',
-    details: ['Solo afecta cómo se calculan y muestran las métricas; no cambia nada en Clockify, Jira ni GitHub.',
+    details: ['Solo afecta cómo se calculan y muestran las métricas; no cambia nada en Clockify, ' + trk() + ' ni GitHub.',
       'Con «Descontar días no laborables», un PR abierto el viernes y mergeado el lunes cuenta 24 h en vez de 72 h.',
       'Las horas se reparten por el horario de tu equipo (zona horaria de esta máquina).'],
   },
@@ -134,6 +138,12 @@ const about = (key) => {
   return `<p class="sabout">${a.what}</p>${a.details.length ? `<details class="sdetails"><summary>Qué necesita y qué hace con tus datos</summary><ul>${a.details.map((x) => `<li>${x}</li>`).join('')}</ul></details>` : ''}`;
 };
 const card = (title, status, body, key) => `<section class="scard"><header><h3>${title}</h3>${status}</header>${about(key)}${body}</section>`;
+// providers.<key>.enabled: off by default; the card body is hidden until ticked
+const providerCard = (title, key, status, body, aboutKey) => {
+  const on = S.form.providers?.[key]?.enabled === true;
+  const toggle = `<label class="cf-check ptoggle"><input type="checkbox" data-provider="${key}" ${on ? 'checked' : ''}> Activar ${title}</label>`;
+  return card(title, on ? status : pill(null, 'desactivado'), `${toggle}${on ? body : '<p class="note">Desactivado: no se hacen consultas ni se muestran datos. Activalo para configurarlo.</p>'}`, aboutKey);
+};
 
 const renderSettings = () => {
   if (!S.data || !S.form) { if (!S.loading) { S.loading = true; load(); } return '<div class="empty">Leyendo la configuración…</div>'; }
@@ -151,7 +161,7 @@ const renderSettings = () => {
       ${!S.allRepos && S.repos.length > 8 ? `<button class="btn sm ghost" data-st="all-repos">ver todos (${S.repos.length})</button>` : ''}</div></div>
     <div class="acts"><button class="btn sm ghost" data-st="refresh">Verificar</button></div>`, 'github');
 
-  const jira = card('Jira', d.jira.linked ? pill(true, d.jira.user) : d.jira.error ? pill(false, d.jira.error) : pill(null, 'sin vincular'), `
+  const jira = providerCard('Jira', 'jira', d.jira.linked ? pill(true, d.jira.user) : d.jira.error ? pill(false, d.jira.error) : pill(null, 'sin vincular'), `
     ${field('jira.site', 'Sitio', f.jira.site, { placeholder: 'https://tu-empresa.atlassian.net' })}
     ${field('jira.email', 'Email de la cuenta', f.jira.email, { placeholder: 'vos@empresa.com' })}
     <p class="note">API token: <a class="lnk" target="_blank" href="https://id.atlassian.com/manage-profile/security/api-tokens">id.atlassian.com → Create API token</a></p>
@@ -161,13 +171,19 @@ const renderSettings = () => {
     ${S.suggest ? `<p class="note">Tus proyectos: <b>${esc(S.suggest.projects.join(', ') || '—')}</b> · etiquetas: ${S.suggest.labels.map((l) => `<button class="chip" data-label="${esc(l)}">${esc(l)}</button>`).join(' ') || '—'}</p>` : ''}
     <div class="acts">${d.jira.linked ? '<button class="btn sm ghost" data-st="suggest" title="Sugiere patrón y etiquetas a partir de tus tareas">Detectar desde mis tareas</button>' : ''}</div>`, 'jira');
 
-  const slack = card('Slack', d.slack.linked ? pill(true, `${d.slack.user} · ${d.slack.team}`) : d.slack.error ? pill(false, d.slack.error) : pill(null, 'sin vincular'), `
+  const mirror = providerCard('Mirror (Bemmoly)', 'mirror', d.mirror?.linked ? pill(true, 'token guardado') : pill(null, 'sin vincular'), `
+    ${field('mirror.site', 'Sitio (opcional)', f.mirror?.site, { placeholder: 'https://mirror.tu-empresa.com', hint: 'Dirección de tu Mirror; si es interno, hace falta la VPN. Guardá los cambios antes de vincular.' })}
+    ${field('mirror.issueUrl', 'Enlace de cada tarea', f.mirror?.issueUrl, { placeholder: '{site}/work/issue/{key}', hint: 'Plantilla con {key} (y opcional {site}). Vacío = {site}/work/issue/{key}.' })}
+    <p class="note">Token personal de Bemmoly (el mismo del conector MCP). Reemplaza a Jira en Tareas; es de solo lectura. Las tareas se buscan por tu nombre de Config → General.</p>
+    ${tokenRow('mirror', 'Token de Mirror', d.mirror?.linked)}`, 'mirror');
+
+  const slack = providerCard('Slack', 'slack', d.slack.linked ? pill(true, `${d.slack.user} · ${d.slack.team}`) : d.slack.error ? pill(false, d.slack.error) : pill(null, 'sin vincular'), `
     ${d.slack.linked ? '' : `<ol class="ssteps"><li><button class="btn sm" data-st="manifest">Copiar manifest</button> y abrí <a class="lnk" target="_blank" href="https://api.slack.com/apps?new_app=1">api.slack.com/apps</a> → <b>From an app manifest</b> → pestaña JSON → pegalo</li>
       <li><b>Install to Workspace</b> y copiá el <b>User OAuth Token</b> (xoxp-…)</li><li>Pegalo acá abajo</li></ol>`}
     ${tokenRow('slack', 'User OAuth Token xoxp-…', d.slack.linked)}
     `, 'slack');
 
-  const clockify = card('Clockify', d.clockify.linked ? pill(true, d.clockify.user) : d.clockify.error ? pill(false, d.clockify.error) : pill(null, 'sin vincular'), `
+  const clockify = providerCard('Clockify', 'clockify', d.clockify.linked ? pill(true, d.clockify.user) : d.clockify.error ? pill(false, d.clockify.error) : pill(null, 'sin vincular'), `
     <p class="note">API key: <a class="lnk" target="_blank" href="https://app.clockify.me/user/preferences#advanced">Clockify → Preferences → Advanced → API</a></p>
     ${tokenRow('clockify', 'API key de Clockify', d.clockify.linked)}`, 'clockify');
 
@@ -216,7 +232,7 @@ const renderSettings = () => {
       <button class="btn sm ghost" data-st="link-del" data-i="${i}" title="Quitar">✕</button></div>`).join('')}</div>
     <div class="acts"><button class="btn sm" data-st="link-add">+ Agregar acceso</button></div>`, 'links');
 
-  const NOTIFY = [['slack', 'Slack: DMs, menciones y respuestas'], ['jira', 'Jira: comentarios en tus tareas'], ['github', 'PRs: cambios pedidos, comentarios, CI, reviews'],
+  const NOTIFY = [['slack', 'Slack: DMs, menciones y respuestas'], ['jira', 'Tareas: comentarios en tus tareas'], ['github', 'PRs: cambios pedidos, comentarios, CI, reviews'],
     ['master', 'Master/main en rojo'], ['claude', 'Hilos de Claude que terminaron'], ['native', 'Notificación de macOS (además de 🔔)'], ['slackNative', 'Slack también como notificación de macOS (si no, solo en 🔔)']];
   const gm = card('Correo que cuenta como pendiente', '', `
     ${field('gmail.days', 'Días hacia atrás', f.gmail?.days ?? 3, { type: 'number', hint: 'Solo hilos con actividad en estos días' })}
@@ -236,7 +252,7 @@ const renderSettings = () => {
       <p class="note">Preferencias en <code>${esc(d.file)}</code> · tokens en el llavero del sistema, nunca en ese archivo.</p></div>
     ${S.msg ? `<div class="banner ${S.msg.err ? 'err' : ''}" role="status">${esc(S.msg.text)}</div>` : ''}
     ${S.busy ? `<div class="banner">${esc(S.busy)}</div>` : ''}
-    <h3 class="sect-title">Integraciones</h3><div class="sgrid">${github}${jira}${slack}${google}${clockify}${claude}</div>
+    <h3 class="sect-title">Integraciones</h3><div class="sgrid">${github}${mirror}${jira}${slack}${google}${clockify}${claude}</div>
     <h3 class="sect-title">Preferencias</h3><div class="sgrid">${general}${deploy}</div><div class="sgrid">${notify}${workweek}</div><div class="sgrid">${cases}${gm}</div>${links}
     <div class="ssave ${S.dirty ? 'on' : ''}"><span>${S.dirty ? 'Hay cambios sin guardar' : 'Sin cambios'}</span>
       <button class="btn ghost" data-st="discard" ${S.dirty ? '' : 'disabled'}>Descartar</button>
@@ -276,6 +292,7 @@ document.addEventListener('change', (e) => {
   } else if (t.dataset.wwSkip !== undefined) { S.form.workweek = { ...S.form.workweek, skipOffDays: t.checked }; markDirty();
   } else if (t.dataset.gmailPref) { S.form.gmail = { ...(S.form.gmail || {}), [t.dataset.gmailPref]: t.checked }; markDirty();
   } else if (t.dataset.casePref) { S.form.cases = { ...(S.form.cases || {}), [t.dataset.casePref]: t.checked }; markDirty();
+  } else if (t.dataset.provider) { S.form.providers = { ...(S.form.providers || {}), [t.dataset.provider]: { enabled: t.checked } }; markDirty(); C.render();
   } else if (t.dataset.notifyPref) { S.form.notify = { ...(S.form.notify || {}), [t.dataset.notifyPref]: t.checked }; markDirty();
   } else if (t.dataset.path === 'github.org') { S.repos = []; S.form.github.coreRepos = []; markDirty(); loadRepos(t.value); }
 });

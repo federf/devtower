@@ -14,6 +14,7 @@ import { createGmailImap } from './gmail-imap.js';
 import { buildPrompt, collectCases, mergeCases, nextToProcess, parseResult } from './cases.js';
 import { CONFIG_DIR, loadConfig, publicConfig } from './config.js';
 import { createSettings } from './settings.js';
+import { createMirror } from './mirror.js';
 import { createClockify } from './clockify.js';
 import { createNotifier } from './notify.js';
 import { buildMetrics, rangeFor } from './metrics.js';
@@ -37,10 +38,13 @@ const MAX_THREADS = 1500;
 const DAY_MS = 86_400_000;
 const REFRESH_MS = 5 * 60_000;
 // DEVTOWER_KEYCHAIN=0 disables direct APIs (tests): Slack/Jira fall back to Claude
-const clockify = createClockify({ readSecret: process.env.DEVTOWER_KEYCHAIN === '0' ? async () => null : readSecret, ticketPattern: CONFIG.jira.ticketPattern });
+// providers.<name>.enabled (Config → Integraciones) is read per call: toggling needs no restart
+const providerOn = (name) => Boolean(loadConfig().providers?.[name]?.enabled);
+const gated = (name, read) => (name === 'clockify' && !providerOn('clockify') ? null : read(name));
+const clockify = createClockify({ readSecret: process.env.DEVTOWER_KEYCHAIN === '0' ? async () => null : (name) => gated(name, readSecret), ticketPattern: CONFIG.jira.ticketPattern });
 const notifier = createNotifier({ readJson: (...a) => readJsonFile(...a), writeJson: (...a) => writeJsonFile(...a), prefs: () => CONFIG.notify,
   appUrl: `http://localhost:${PORT}` });
-const settings = createSettings({ loadConfig, forget: () => { direct.forget(); clockify.forget(); }, gh: process.env.GH_BIN || 'gh' });
+const settings = createSettings({ loadConfig, forget: () => { direct.forget(); clockify.forget(); mirrorClient?.api.forget(); }, gh: process.env.GH_BIN || 'gh' });
 // config changes need a fresh process: under launchd (autostart) a non-zero exit is relaunched
 const UNDER_LAUNCHD = String(process.env.XPC_SERVICE_NAME || '').startsWith('local.devtower');
 const restartSoon = () => { if (UNDER_LAUNCHD) setTimeout(() => process.exit(75), 300); return UNDER_LAUNCHD ? 'auto' : 'manual'; };
@@ -51,7 +55,18 @@ const gmailImap = createGmailImap({ ...noKeychain, query: mailQuery }); // app p
 // IMAP wins when set up (simplest login); OAuth otherwise
 const pickMail = async () => ((await gmailImap.status()).linked ? gmailImap : gmail);
 const mail = { status: async () => (await pickMail()).status(), pending: async () => (await pickMail()).pending(), threadText: async (...a) => (await pickMail()).threadText(...a) };
-const direct = createIntegrations({ jiraSite: CONFIG.jira.site, jiraEmail: CONFIG.jira.email,
+// Mirror (read-only tracker) replaces Jira for Tareas when ticked; rebuilt if the site or name changes
+let mirrorClient = null;
+const mirror = () => {
+  const c = loadConfig();
+  const key = `${c.mirror.site}|${c.mirror.issueUrl}|${c.user.name}`;
+  if (mirrorClient?.key !== key) mirrorClient = { key, api: createMirror({ site: c.mirror.site, issueUrl: c.mirror.issueUrl, userName: c.user.name }) };
+  return mirrorClient.api;
+};
+// every enabled tracker contributes tasks; each task remembers its own (item.provider) and operations go to it
+const trackersOn = () => ['mirror', 'jira'].filter(providerOn);
+const TRACKER_NAME = { mirror: 'Mirror', jira: 'Jira' };
+const direct = createIntegrations({ jiraSite: CONFIG.jira.site, jiraEmail: CONFIG.jira.email, enabled: providerOn,
   ...(process.env.DEVTOWER_KEYCHAIN === '0' ? { readSecret: async () => null } : {}) });
 
 const MIME = {
@@ -102,6 +117,25 @@ const writeJsonFile = async (name, data) => {
   const tmp = path.join(DATA_DIR, `.${name}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`);
   await fsp.writeFile(tmp, JSON.stringify(data, null, 2));
   await fsp.rename(tmp, path.join(DATA_DIR, name));
+};
+
+// Cached tasks carry the tracker they came from. Tasks of a tracker that is switched off are ignored (never
+// mixed in or linked to); a cache written before per-task tags belongs to the tracker recorded in `provider`.
+const readJiraCache = async (fallback) => {
+  const cache = await readJsonFile('jira.json', fallback);
+  const on = new Set(trackersOn());
+  if (!on.size) return fallback;
+  const owner = (i) => i.provider || cache.provider || 'jira';
+  const keep = (list = []) => list.filter((i) => on.has(owner(i))).map((i) => ({ ...i, provider: owner(i) }));
+  return { ...cache, items: keep(cache.items), board: on.has('jira') ? cache.board : null,
+    ...(cache.next ? { next: { ...cache.next, items: keep(cache.next.items) } } : {}) };
+};
+const writeJiraCache = (data) => writeJsonFile('jira.json', data);
+// the tracker that owns a task: its cached tag, else the first enabled one (a key seen only in a thread or PR)
+const providerOf = async (key) => {
+  const cache = await readJiraCache({ items: [] });
+  const hit = [...cache.items, ...(cache.next?.items || [])].find((i) => i.key === key);
+  return hit?.provider || trackersOn()[0] || null;
 };
 
 // ---------------------------------------------------------------- threads
@@ -899,7 +933,7 @@ const ticketPrs = async (keys) => {
 
 const deployCheck = async (key) => {
   const issue = assertJiraKey(key);
-  const { items = [] } = await readJsonFile('jira.json', {});
+  const { items = [] } = await readJiraCache({});
   const keys = [issue, ...items.filter((i) => i.parent === issue).map((i) => i.key)].slice(0, 15);
   const prs = await ticketPrs(keys);
   const results = [];
@@ -935,6 +969,10 @@ const impersonateHint = (issue) => {
 
 const closeContext = async (key) => {
   const issueKey = assertJiraKey(key);
+  if ((await providerOf(issueKey)) === 'mirror') {
+    const [issue, me, transitions] = await Promise.all([mirror().issue(issueKey), mirror().me(), mirror().transitions(issueKey)]);
+    return { issue, me, transitions, impersonate: impersonateHint(issue) };
+  }
   if (!(await direct.has('jira'))) throw Object.assign(new Error('Cerrar tareas requiere el token de Jira en el Keychain.'), { code: 'token_missing', status: 503 });
   const [issue, me, transitions] = await Promise.all([direct.jira.issue(issueKey), direct.jira.me(), direct.jira.transitions(issueKey)]);
   return { issue, me, transitions, impersonate: impersonateHint(issue) };
@@ -943,7 +981,7 @@ const closeContext = async (key) => {
 // explicit "Redactar con Claude": no tools, only the text it receives
 const draftCloseComment = async (key, notes) => {
   const { issue } = await closeContext(key);
-  const prompt = `Redactá un comentario breve para cerrar la tarea de Jira ${issue.key} "${issue.summary}" que ya está en producción.
+  const prompt = `Redactá un comentario breve para cerrar la tarea ${issue.key} "${issue.summary}" que ya está en producción.
 Español rioplatense, primera persona, tono profesional y claro para alguien no técnico. Explicá qué se implementó y qué cambia para el usuario; si corresponde, cómo verificarlo. Sin saludos largos ni firma, máximo 8 líneas.
 Descripción de la tarea:
 <<<
@@ -969,8 +1007,8 @@ const clockifyEntry = (b = {}) => {
 };
 const startTaskTimer = async (key) => {
   const issueKey = assertJiraKey(key);
-  const cached = (await readJsonFile('jira.json', { items: [] })).items.find((i) => i.key === issueKey);
-  const full = await direct.jira.issue(issueKey).catch(() => null);
+  const cached = (await readJiraCache({ items: [] })).items.find((i) => i.key === issueKey);
+  const full = (await providerOf(issueKey)) === 'mirror' ? await mirror().issue(issueKey).catch(() => null) : await direct.jira.issue(issueKey).catch(() => null);
   return clockify.start(await clockify.taskEntry({ key: issueKey, summary: full?.summary || cached?.summary || '', type: full?.type || cached?.type || '', labels: full?.labels || [] }));
 };
 
@@ -980,7 +1018,7 @@ const slackState = { running: false, error: null, errorCode: null, resetAt: null
 
 const SLACK_ME = CONFIG.slack.userId || 'desconocido';
 const refreshSlack = async ({ background = false } = {}) => {
-  if (slackState.running) return;
+  if (slackState.running || !providerOn('slack')) return;
   slackState.running = true;
   try {
     const viaApi = await direct.has('slack');
@@ -1133,7 +1171,7 @@ const loadMetrics = async (days) => {
     guard('Clockify', clockify.entries(range.from, range.to)),
   ]);
   // WIP counts what belongs to the active sprint: assigned to it, or due inside its dates
-  const cachedItems = (await readJsonFile('jira.json', { items: [] })).items || [];
+  const cachedItems = (await jiraCache({ items: [] })).items || [];
   const sprint = [...wipTasks, ...cachedItems].map((i) => i.sprint).find((sp) => sp?.state === 'active') || null;
   const inSprint = (t) => t.sprint?.state === 'active' || (sprint && t.due && Date.parse(t.due) >= Date.parse(sprint.start || 0) && Date.parse(t.due) <= Date.parse(sprint.end || 8.64e15) + 86_400_000);
   const sprintWip = sprint ? wipTasks.filter(inSprint) : wipTasks;
@@ -1291,20 +1329,41 @@ const JIRA_SITE = CONFIG.jira.site;
 const JIRA_KEY_RE = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/;
 const jiraState = { running: false, error: null, errorCode: null, resetAt: null };
 const refreshJira = async ({ background = false } = {}) => {
-  if (jiraState.running) return;
+  if (jiraState.running || !trackersOn().length) return;
   jiraState.running = true;
   try {
-    const viaApi = await direct.has('jira');
-    if (background && !viaApi) return;
+    // in the background Jira only runs when it has a token; Mirror always does
+    const active = (await Promise.all(trackersOn().map(async (n) => (n === 'mirror' || !background || await direct.has('jira') ? n : null)))).filter(Boolean);
+    if (!active.length) return;
     Object.assign(jiraState, { error: null, errorCode: null, resetAt: null });
-    const { next = null } = await readJsonFile('jira.json', {});
-    const items = await direct.jira.search();
-    const board = await sprintBoard(items);
-    await writeJsonFile('jira.json', { fetchedAt: new Date().toISOString(), items: await withLanes(items, board), board, next });
+    const prev = await readJiraCache({ items: [], next: null });
+    const results = await Promise.allSettled(active.map((n) => (n === 'mirror' ? mirror().search() : direct.jira.search())));
+    const failed = [];
+    if (results.every((r) => r.status === 'rejected')) throw results[0].reason; // nothing new: keep the cache as it is
+    let jiraItems = [];
+    const items = [];
+    results.forEach((r, i) => {
+      const name = active[i];
+      if (r.status === 'rejected') { failed.push({ name, error: r.reason }); items.push(...prev.items.filter((t) => t.provider === name)); return; } // keep what that tracker had
+      const tagged = r.value.map((t) => ({ ...t, provider: name }));
+      if (name === 'jira') jiraItems = tagged; else items.push(...tagged);
+    });
+    const board = jiraItems.length || !failed.some((f) => f.name === 'jira') ? await sprintBoard(jiraItems) : prev.board;
+    items.push(...await withLanes(jiraItems, board));
+    const partial = active.includes('mirror') ? mirror().warnings() : [];
+    await writeJiraCache({ fetchedAt: new Date().toISOString(), items, board, next: prev.next });
     // si ya se consultó el próximo sprint, se actualiza junto con el resto (si no, quedan reasignaciones viejas)
-    if (next) await loadNextSprint().catch((e) => console.error('próximo sprint:', e.message));
+    if (prev.next) await loadNextSprint().catch((e) => console.error('próximo sprint:', e.message));
+    if (!failed.length && partial.length) {
+      Object.assign(jiraState, { error: `Mirror: no se pudieron leer ${partial.length} proyecto(s) (${partial.slice(0, 2).join(' · ')})`, errorCode: 'mirror_partial', resetAt: null });
+    }
+    if (failed.length) {
+      const [{ name, error }] = failed;
+      Object.assign(jiraState, { error: error.code ? error.message : `No se pudo actualizar ${TRACKER_NAME[name]}. Reintentá la consulta.`,
+        errorCode: error.code || 'jira_refresh_failed', resetAt: error.resetAt || null });
+    }
   } catch (e) {
-    Object.assign(jiraState, { error: e.code ? e.message : 'No se pudo actualizar Jira. Reintentá la consulta.',
+    Object.assign(jiraState, { error: e.code ? e.message : 'No se pudo actualizar las tareas. Reintentá la consulta.',
       errorCode: e.code || 'jira_refresh_failed', resetAt: e.resetAt || null });
   } finally { jiraState.running = false; }
 };
@@ -1326,19 +1385,28 @@ const withLanes = async (items, board, inSprint = (i) => i.sprint?.state === 'ac
 };
 
 // On demand only: the next sprint is not part of the background refresh
-const loadNextSprint = async () => {
+const jiraNextSprint = async (cache) => {
   if (!(await direct.has('jira'))) throw Object.assign(new Error('El próximo sprint requiere el token de Jira en el Keychain.'), { code: 'token_missing', status: 503 });
-  const cache = await readJsonFile('jira.json', { fetchedAt: null, items: [] });
-  const boards = [...new Set(cache.items.filter((i) => i.sprint?.state === 'active' && i.sprint.boardId).map((i) => i.sprint.boardId))];
+  const boards = [...new Set(cache.items.filter((i) => i.provider === 'jira' && i.sprint?.state === 'active' && i.sprint.boardId).map((i) => i.sprint.boardId))];
   const found = await direct.jira.nextSprint(boards);
-  const items = await withLanes(found.items, cache.board, () => true);
-  const next = { ...found, items, fetchedAt: new Date().toISOString() };
-  await writeJsonFile('jira.json', { ...(await readJsonFile('jira.json', cache)), next });
+  return { ...found, items: await withLanes(found.items, cache.board, () => true) };
+};
+// every enabled tracker contributes its next sprint; one failing does not hide the other
+const loadNextSprint = async () => {
+  const on = trackersOn();
+  const cache = await readJiraCache({ fetchedAt: null, items: [] });
+  const results = await Promise.allSettled(on.map((n) => (n === 'mirror' ? mirror().nextSprint() : jiraNextSprint(cache))));
+  const ok = results.map((r, i) => (r.status === 'fulfilled' ? { name: on[i], ...r.value } : null)).filter(Boolean);
+  if (!ok.length) throw results.find((r) => r.status === 'rejected')?.reason || new Error('No hay un tracker activo.');
+  const next = { sprint: ok.find((r) => r.sprint)?.sprint || null, items: ok.flatMap((r) => r.items.map((t) => ({ ...t, provider: r.name }))), fetchedAt: new Date().toISOString() };
+  await writeJiraCache({ ...cache, next });
   return next;
 };
 
-const loadJira = async () => ({ ...(await readJsonFile('jira.json', { fetchedAt: null, items: [] })), ...jiraState,
-  source: (await direct.has('jira')) ? 'api' : 'claude' });
+const OFF = { fetchedAt: null, items: [], running: false, error: null, errorCode: null, resetAt: null, source: 'disabled', disabled: true };
+const jiraCache = (fallback) => readJiraCache(fallback);
+const loadJira = async () => (!trackersOn().length ? { ...OFF, next: null, board: null } : { ...(await readJiraCache({ fetchedAt: null, items: [] })), ...jiraState,
+  providers: trackersOn(), provider: trackersOn()[0], source: trackersOn().includes('mirror') || (await direct.has('jira')) ? 'api' : 'claude' });
 
 const assertJiraKey = (key) => {
   if (!JIRA_KEY_RE.test(String(key))) throw new Error('Clave de Jira inválida');
@@ -1348,6 +1416,7 @@ const assertJiraKey = (key) => {
 const ACCOUNT_RE = /^[\w:-]{10,128}$/;
 const commentJira = async (key, text, mentions = []) => {
   const issue = assertJiraKey(key);
+  if ((await providerOf(issue)) === 'mirror') return mirror().comment(issue, text); // Mirror has no @mentions here
   const valid = (Array.isArray(mentions) ? mentions : []).filter((m) => ACCOUNT_RE.test(String(m?.accountId || '')))
     .slice(0, 5).map((m) => ({ accountId: String(m.accountId), name: String(m.name || '').slice(0, 80) }));
   await direct.jira.comment(issue, text, valid);
@@ -1355,11 +1424,15 @@ const commentJira = async (key, text, mentions = []) => {
 
 const listJiraTransitions = async (key) => {
   const issue = assertJiraKey(key);
-  return direct.jira.transitions(issue);
+  return (await providerOf(issue)) === 'mirror' ? mirror().transitions(issue) : direct.jira.transitions(issue);
 };
 
 const transitionJira = async (key, id, name) => {
   const issue = assertJiraKey(key);
+  if ((await providerOf(issue)) === 'mirror') {
+    if (!/^[0-9a-f-]{36}$/i.test(String(id))) throw new Error('Transición inválida');
+    return mirror().transition(issue, id);
+  }
   if (!/^\d+$/.test(String(id))) throw new Error('Transición inválida');
   await direct.jira.transition(issue, id);
 };
@@ -1378,6 +1451,7 @@ const sendSlackReply = async (id, text) => {
 };
 
 const loadSlack = async () => {
+  if (!providerOn('slack')) return { ...OFF, lastBulk: 0 };
   const cache = await readJsonFile('slack.json', { fetchedAt: null, items: [] });
   const dismissed = new Set(await readJsonFile('dismissed.json', []));
   const bulk = await readJsonFile('dismissed-bulk.json', null);
@@ -1590,7 +1664,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/settings/repos') return json(res, { repos: await settings.repos(url.searchParams.get('org')) });
     if (req.method === 'GET' && p === '/config.js') {
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
-      return res.end(`window.DEVTOWER = ${JSON.stringify(publicConfig(CONFIG))};`);
+      return res.end(`window.DEVTOWER = ${JSON.stringify(publicConfig(loadConfig()))};\n// a task links to the provider it came from (its own url); the template only covers bare keys found in threads, branches or PR titles\nwindow.ticketUrls = new Map();\nwindow.trk = () => window.DEVTOWER.trackerName || 'el tracker';\nwindow.ticketUrl = (k) => window.ticketUrls.get(k) || (window.DEVTOWER.ticketUrl || '').replace('{key}', encodeURIComponent(k));`);
     }
     if (req.method === 'GET' && p === '/api/links') return json(res, { links: await loadLinks() });
     if (req.method === 'GET' && p === '/api/usage') return json(res, await loadUsage());
@@ -1603,6 +1677,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && p === '/api/jira/issue') return json(res, await closeContext(url.searchParams.get('key')));
     if (req.method === 'GET' && p === '/api/jira/preview') {
       const key = assertJiraKey(url.searchParams.get('key'));
+      if ((await providerOf(key)) === 'mirror') return json(res, { issue: await mirror().issue(key) });
       if (!(await direct.has('jira'))) return json(res, { error: 'La vista previa requiere el token de Jira (Config).' }, 503);
       return json(res, { issue: await direct.jira.issue(key, { comments: 20 }) });
     }
@@ -1629,13 +1704,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/jira/sprint') {
       const key = assertJiraKey((await readBody(req)).key);
+      if ((await providerOf(key)) === 'mirror') return json(res, { error: 'Mover una tarea de Mirror al sprint activo no está disponible desde devtower: hacelo en Mirror.' }, 409);
       if (!(await direct.has('jira'))) return json(res, { error: 'Requiere el token de Jira en el Keychain.' }, 503);
-      const cache = await readJsonFile('jira.json', { fetchedAt: null, items: [] });
+      const cache = await readJiraCache({ fetchedAt: null, items: [] });
       const sprint = cache.items.map((i) => i.sprint).find((sp) => sp?.state === 'active');
       if (!sprint) return json(res, { error: 'No hay un sprint activo.' }, 404);
       await direct.jira.addToSprint(sprint.id, key);
       const item = cache.items.find((i) => i.key === key);
-      if (item) { item.sprint = sprint; await writeJsonFile('jira.json', cache); }
+      if (item) { item.sprint = sprint; await writeJiraCache(cache); }
       return json(res, { sprint });
     }
     if (req.method === 'POST' && p === '/api/slack/dismiss') {
@@ -1691,7 +1767,7 @@ const mutateCases = (fn) => {
   return run;
 };
 const syncCases = () => mutateCases(async (store) => ({ store: mergeCases(store, collectCases({
-  slack: (await loadSlack()).items, gmail: (await loadGmail()).items, jira: (await readJsonFile('jira.json', { items: [] })).items || [],
+  slack: (await loadSlack()).items, gmail: (await loadGmail()).items, jira: (await jiraCache({ items: [] })).items || [],
 })) }));
 
 const CASE_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(git log:*)', 'Bash(git show:*)', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git branch:*)',

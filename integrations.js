@@ -47,10 +47,11 @@ const tsToIso = (ts) => new Date(Number(String(ts).split('.')[0]) * 1000).toISOS
 const threadOf = (match) => /[?&]thread_ts=(\d+\.\d+)/.exec(match.permalink || '')?.[1] || null;
 const isBot = (m) => Boolean(m.bot_id || m.subtype === 'bot_message' || m.app_id);
 
-export const createIntegrations = ({ jiraSite = '', jiraEmail = '', fetchImpl = fetch, readSecret = storedSecret, now = () => Date.now() } = {}) => {
+export const createIntegrations = ({ jiraSite = '', jiraEmail = '', fetchImpl = fetch, readSecret = storedSecret, now = () => Date.now(), enabled = () => true } = {}) => {
   const JIRA_SITE = jiraSite;
   const secrets = new Map();
   const secret = async (name) => {
+    if (!enabled(name)) return null; // provider switched off in Config: behaves as not linked
     const cached = secrets.get(name);
     if (cached && now() - cached.at < 60_000) return cached.value;
     const value = name === 'jira' && !JIRA_SITE ? null : await readSecret(name);
