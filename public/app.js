@@ -1,5 +1,9 @@
 import { groupThreadProjects, startWorkspaces, threadProject } from './thread-projects.js';
 
+// config.js defines these; the fallback keeps the app booting if a stale config.js is served
+window.trk ??= () => window.DEVTOWER?.trackerName || 'el tracker';
+window.ticketUrls ??= new Map();
+window.ticketUrl ??= (k) => window.ticketUrls.get(k) || (window.DEVTOWER?.ticketUrl || '').replace('{key}', encodeURIComponent(k));
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const api = (url, body) =>
@@ -158,8 +162,7 @@ const prChip = (p) => {
   if (live) st = live.isDraft ? ' · draft' : live.reviewDecision === 'APPROVED' ? ' · aprobado' : live.flags.includes('changes') ? ' · cambios' : live.flags.includes('ci') ? ' · CI ✗' : ' · abierto';
   return `<a class="tag ${cls}" target="_blank" href="https://github.com/${esc(p.repo)}/pull/${p.number}" title="${p.created ? 'creado en este hilo' : 'mencionado en este hilo'}">${p.created ? '✚ ' : ''}${esc(p.repo.split('/')[1])}#${p.number}${st}</a>`;
 };
-const JIRA_BROWSE = `${window.DEVTOWER?.jiraSite || ''}/browse`;
-const ticketChip = (k) => (window.DEVTOWER?.jiraSite ? `<a class="tag info" title="Abrir la tarea en Jira" target="_blank" href="${JIRA_BROWSE}/${k}">${k}</a>` : `<span class="tag info">${k}</span>`);
+const ticketChip = (k) => (window.DEVTOWER?.ticketUrl ? `<a class="tag info" title="Abrir la tarea" target="_blank" href="${ticketUrl(k)}">${k}</a>` : `<span class="tag info">${k}</span>`);
 const searchTerms = () => (state.hits && state.hitsQ === state.q ? state.q.toLowerCase().split(/\s+/).filter(Boolean) : []);
 const hl = (text) => {
   let out = esc(text);
@@ -259,6 +262,7 @@ const views = {
   },
   slack(limit) {
     const s = state.slack;
+    if (s.disabled) return '<div class="empty">Slack está desactivado. Activalo en Config → Integraciones.</div>';
     const hdr = `${s.running && s.source !== 'api' ? '<div class="empty">Consultando Slack con Claude… (~1 min)</div>' : ''}${s.error ? `<div class="banner err" role="alert"><b>${s.errorCode === 'claude_usage_limit' ? 'Límite de Claude alcanzado' : 'No se pudo actualizar Slack'}</b><p>${esc(s.error)}</p><span>${s.fetchedAt ? 'Se conservan los datos de la última consulta exitosa.' : 'Todavía no hay datos guardados para mostrar.'}</span></div>` : ''}`;
     const list = s.items.filter((i) => match(i.channel, i.author, i.text));
     const body = (limit ? list.slice(0, limit) : list).map(slackCard).join('');
@@ -1095,7 +1099,7 @@ serverNotice.addEventListener('click', async (e) => {
 
 // ---- acciones git: delegan en Claude dentro del hilo (respeta las reglas de PR del CLAUDE.md)
 const GIT_PROMPTS = {
-  branch: 'Creá una rama git local nueva para este trabajo y cambiate a ella: nombre corto según la tarea, con el ID de Jira si lo hay. Conservá los cambios sin commitear. No hagas commit ni push.',
+  branch: `Creá una rama git local nueva para este trabajo y cambiate a ella: nombre corto según la tarea, con el ID de la tarea (${trk()}) si lo hay. Conservá los cambios sin commitear. No hagas commit ni push.`,
   commit: 'Commiteá los cambios pendientes de este trabajo en commits lógicos con mensajes conventional commit. Si estoy en main/master, avisame antes de commitear. No hagas push.',
   pr: 'Abrí el PR draft de la rama actual siguiendo mis reglas de creación de PRs (pusheá la rama si falta).',
 };

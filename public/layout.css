@@ -462,3 +462,4 @@ button.nav-group::after { content: '⌄'; font-size: 12px; line-height: 1; trans
 #rail .spacer { margin: 10px 8px 6px; }
 #app.side-min .rail-top { flex-direction: column; gap: 6px; margin-inline: 0; }
 #app.side-min #rail .rail-top .logo { margin: 0; }
+.ptoggle { margin-bottom: 10px; font-weight: 600; }

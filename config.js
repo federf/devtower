@@ -13,6 +13,9 @@ const expandHome = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.jo
 
 export const DEFAULTS = {
   user: { name: '' },
+  // Token-based providers; all off until ticked in Config. Off = no requests, no errors, no cached data shown.
+  providers: { jira: { enabled: false }, slack: { enabled: false }, clockify: { enabled: false }, mirror: { enabled: false } },
+  mirror: { site: '', issueUrl: '{site}/work/issue/{key}' }, // issueUrl: link template (empty = this default); Bemmoly (Jira replacement), behind the VPN; token in the keychain
   reposDir: '~/Projects',
   github: {
     org: '',            // GitHub org for ticket → PR search and master health
@@ -57,6 +60,8 @@ export const loadConfig = (file = CONFIG_FILE) => {
   const config = merge(DEFAULTS, raw);
   config.reposDir = expandHome(config.reposDir);
   config.jira.site = String(config.jira.site || '').replace(/\/+$/, '');
+  config.mirror.site = String(config.mirror.site || '').replace(/\/+$/, '');
+  config.mirror.issueUrl = String(config.mirror.issueUrl || DEFAULTS.mirror.issueUrl).replace('{site}', config.mirror.site); // empty = default
   config.deployCheck.command = expandHome(config.deployCheck.command);
   config.configured = fs.existsSync(file);
   return config;
@@ -64,6 +69,7 @@ export const loadConfig = (file = CONFIG_FILE) => {
 
 // what the browser may see: no emails, ids or commands
 export const publicConfig = (c) => ({
-  app: APP, configured: c.configured, userName: c.user.name, jiraSite: c.jira.site,
-  ticketPattern: c.jira.ticketPattern, githubOrg: c.github.org, deployCheck: Boolean(c.deployCheck.command), logsHint: c.logs.hint,
+  trackerName: [c.providers.mirror.enabled && 'Mirror', c.providers.jira.enabled && 'Jira'].filter(Boolean).join(' y '),
+  ticketUrl: c.providers.mirror.enabled ? c.mirror.issueUrl : c.jira.site ? `${c.jira.site}/browse/{key}` : '', app: APP, configured: c.configured, userName: c.user.name, jiraSite: c.jira.site,
+  ticketPattern: c.jira.ticketPattern, providers: { jira: c.providers.jira.enabled, slack: c.providers.slack.enabled, clockify: c.providers.clockify.enabled, mirror: c.providers.mirror.enabled }, githubOrg: c.github.org, deployCheck: Boolean(c.deployCheck.command), logsHint: c.logs.hint,
 });

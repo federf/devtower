@@ -84,14 +84,14 @@ const confirmView = () => {
     t ? `<li>Mover <b>${esc(f.key)}</b> a <b>«${esc(t.to)}»</b> (transición «${esc(t.name)}»)</li>` : '',
   ].join('');
   const results = f.results ? `<div class="cf-results">${f.results.map((r) => `<div class="${r.ok ? 'ok' : 'bad'}">${r.ok ? '✓' : '✗'} ${esc(r.label)}${r.error ? `: ${esc(r.error)}` : ''}</div>`).join('')}</div>` : '';
-  return `<p class="note">Lo ve todo el equipo en Jira${mentions().length ? ' y las personas mencionadas reciben una notificación' : ''}.</p><ol class="cf-steps">${steps}</ol>${results}
+  return `<p class="note">Lo ve todo el equipo en ${trkOf(f.key)}${mentions().length ? ' y las personas mencionadas reciben una notificación' : ''}.</p><ol class="cf-steps">${steps}</ol>${results}
     <div class="acts end">${f.finished ? '<button class="btn primary" data-cf="cancel">Cerrar</button>'
       : `<button class="btn ghost" data-cf="back" ${f.busy ? 'disabled' : ''}>Volver</button><button class="btn primary" data-cf="go" ${f.busy ? 'disabled' : ''}>${f.busy ? 'Aplicando…' : 'Confirmar'}</button>`}</div>`;
 };
 
 const draw = () => {
   if (!f) { el.hidden = true; el.innerHTML = ''; return; }
-  const body = f.loading ? '<p class="note">Leyendo la tarea en Jira…</p>' : f.error && !f.issue ? `<div class="banner err">${esc(f.error)}</div><div class="acts end"><button class="btn" data-cf="cancel">Cerrar</button></div>`
+  const body = f.loading ? `<p class="note">Leyendo la tarea en ${trkOf(f.key)}…</p>` : f.error && !f.issue ? `<div class="banner err">${esc(f.error)}</div><div class="acts end"><button class="btn" data-cf="cancel">Cerrar</button></div>`
     : f.stage === 'confirm' ? confirmView() : editView();
   el.innerHTML = `<div class="cf-box" role="dialog" aria-label="Cerrar tarea"><h2>Cerrar ${esc(f.key)} · ya está en prod</h2>${body}</div>`;
   el.hidden = false;

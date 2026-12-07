@@ -17,7 +17,7 @@ test('HTTP lifecycle with isolated Claude history and no external services', asy
   const project = path.join(home, '.claude', 'projects', 'fixture');
   await fs.mkdir(path.join(app, 'public'), { recursive: true });
   await fs.mkdir(project, { recursive: true });
-  for (const name of ['server.js', 'thread-lifecycle.js', 'claude-errors.js', 'live-reload.js', 'integrations.js', 'config.js', 'secrets.js', 'settings.js', 'clockify.js', 'notify.js', 'summary.js', 'metrics.js', 'trends.js', 'workweek.js', 'gmail.js', 'gmail-imap.js', 'cases.js', 'package.json']) {
+  for (const name of ['server.js', 'thread-lifecycle.js', 'claude-errors.js', 'live-reload.js', 'integrations.js', 'config.js', 'secrets.js', 'settings.js', 'mirror.js', 'clockify.js', 'notify.js', 'summary.js', 'metrics.js', 'trends.js', 'workweek.js', 'gmail.js', 'gmail-imap.js', 'cases.js', 'package.json']) {
     if (name === 'server.js') {
       const original = await fs.readFile(path.join(source, name), 'utf8');
       const guarded = original.replace("import { spawn, execFile } from 'node:child_process';",
@@ -68,6 +68,7 @@ test('HTTP lifecycle with isolated Claude history and no external services', asy
     await closed;
   };
   const start = async () => {
+    await fs.writeFile(path.join(root, 'config.json'), JSON.stringify({ providers: { jira: { enabled: true }, slack: { enabled: true }, clockify: { enabled: true } } }));
     child = spawn(process.execPath, ['server.js'], {
       cwd: app, env: { ...process.env, HOME: home, PORT: String(port), DEVTOWER_KEYCHAIN: '0', DEVTOWER_BACKGROUND: '0', DEVTOWER_CONFIG: path.join(root, 'config.json') }, stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -187,6 +188,13 @@ test('HTTP lifecycle with isolated Claude history and no external services', asy
     const file = await fs.readFile(path.join(root, 'config.json'), 'utf8');
     assert.doesNotMatch(file, /xoxp-should-not-persist/);
     assert.equal((await fs.stat(path.join(root, 'config.json'))).mode & 0o777, 0o600);
+    // providers are off unless ticked in Config: no data, no errors, no Claude
+    await request('/api/settings', { providers: { jira: { enabled: false }, slack: { enabled: false } } });
+    const off = (await request('/api/jira')).data;
+    assert.deepEqual([off.disabled, off.source, off.items.length, off.error], [true, 'disabled', 0, null]);
+    assert.equal((await request('/api/slack')).data.disabled, true);
+    await request('/api/settings', { providers: { jira: { enabled: true }, slack: { enabled: true } } });
+    assert.equal((await request('/api/jira')).data.source, 'claude');
     assert.equal((await request('/api/settings/link', { name: 'nope', token: 'x' })).status, 400);
     const clock = await request('/api/clockify');
     assert.equal(clock.status, 503);

@@ -3,7 +3,6 @@
 const C = window.cockpit;
 const { state, api, esc, $, setView } = C;
 
-const JIRA_BROWSE = `${window.DEVTOWER?.jiraSite || ''}/browse`;
 const TICKET_RE = /^\s*([a-z][a-z0-9]{1,9}-\d{1,7})\s*$/i;
 const VIEWS = [['today', 'Hoy', '◎'], ['cases', 'Casos', '◈'], ['tasks', 'Tareas', '☰'], ['prs', 'Pull requests', '⑂'], ['slack', 'Slack', '#'], ['threads', 'Hilos', '✦'], ['summary', 'Resumen', '≡'], ['metrics', 'Métricas', '◔']];
 
@@ -21,7 +20,7 @@ const build = () => {
   const hit = (...xs) => !q || xs.some((x) => fold(x || '').includes(q));
   const items = [];
   const ticket = TICKET_RE.exec(pal.q)?.[1]?.toUpperCase();
-  if (ticket && window.DEVTOWER?.jiraSite) items.push({ icon: '↗', label: `Abrir ${ticket} en Jira`, meta: 'Jira', run: () => window.open(`${JIRA_BROWSE}/${ticket}`, '_blank') });
+  if (ticket && window.DEVTOWER?.ticketUrl) items.push({ icon: '↗', label: `Abrir ${ticket}`, meta: 'Tarea', run: () => window.open(`${ticketUrl(ticket)}`, '_blank') });
   VIEWS.filter(([, l]) => hit(l)).forEach(([v, l, i]) => items.push({ icon: i, label: l, meta: 'Vista', run: () => setView(v) }));
   links.filter((l) => hit(l.name, l.group)).forEach((l) => items.push({ icon: l.icon, label: l.name, meta: l.group, run: () => window.open(l.url, '_blank') }));
   (state.jira?.items || []).filter((j) => q.length >= 2 && hit(j.key, j.summary)).slice(0, 6)

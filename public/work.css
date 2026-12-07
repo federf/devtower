@@ -220,3 +220,7 @@ ol.case-list { padding-left: 22px; }
 .case-body code { padding: 1px 5px; border-radius: 5px; background: var(--panel2); font-size: 12px; }
 .case-body pre { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--panel2); overflow: auto; font-size: 12px; }
 .case-prop p, .case-prop ul, .case-prop ol { margin: 6px 0; } .case-prop h5 { margin: 12px 0 4px; font-size: 13px; }
+
+.tag.prov { text-transform: uppercase; letter-spacing: .04em; font-size: 10px; font-weight: 600; }
+.tag.prov.mirror { color: var(--info); border-color: color-mix(in srgb, var(--info) 40%, transparent); }
+.tag.prov.jira { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); }
