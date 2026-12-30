@@ -39,13 +39,22 @@ const instance = () => {
   return { pid };
 };
 
+// Ruta estable de node (symlink de brew): el Cellar versionado se borra en cada upgrade.
+const stableNode = () => {
+  const real = fs.realpathSync(process.execPath);
+  for (const candidate of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
+    try { if (fs.realpathSync(candidate) === real) return candidate; } catch {}
+  }
+  return process.execPath;
+};
+
 const xml = (value) => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const agentPlist = () => `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${xml(label)}</string>
-  <key>ProgramArguments</key><array><string>${xml(process.execPath)}</string><string>${xml(server)}</string></array>
+  <key>ProgramArguments</key><array><string>${xml(stableNode())}</string><string>${xml(server)}</string></array>
   <key>WorkingDirectory</key><string>${xml(root)}</string>
   <key>EnvironmentVariables</key><dict>
     <key>PORT</key><string>${port}</string>
