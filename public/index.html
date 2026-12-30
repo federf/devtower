@@ -14,30 +14,35 @@
 <body>
   <div id="app" class="no-dock">
     <nav id="rail">
-      <div class="rail-top"><div class="logo" title="devtower · tu torre de control de desarrollo"><img src="/devtower.svg" alt="" width="32" height="32"><span>devtower</span></div><button id="side-toggle" class="tbtn" title="Colapsar o expandir la barra lateral"><span>«</span></button></div>
-      <button id="side-palette" class="nav find" title="Ir a una vista, acceso, ticket o buscar
-⌘K"><span>⌕</span><b>Buscar</b><kbd>⌘K</kbd></button>
+      <div class="rail-top"><div class="logo" title="devtower · tu torre de control de desarrollo"><img src="/devtower.svg" alt="" width="32" height="32"><span>devtower</span></div><div class="rail-acts"><button id="side-palette" class="tbtn" title="Ir a una vista, acceso, ticket o buscar
+⌘K"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.500"/><path d="m16 16 4.500 4.500"/></svg></button><button id="side-toggle" class="tbtn" title="Colapsar o expandir la barra lateral"><span>«</span></button></div></div>
       <div class="nav-sec" data-sec="work"><button class="nav-group" aria-expanded="true">Trabajo</button><div class="nav-items">
       <button data-view="today" class="nav active" title="Hoy: lo que necesita tu atención, priorizado (PRs, Slack y tareas)
-⌥B  ·  ⌘1"><span>◎</span><b>Hoy</b><i id="b-today"></i></button>
-      <button data-view="cases" class="nav" title="Casos: lo que necesita tu atención (Slack, Gmail, PRs), analizado por Claude con propuesta y dudas para decidir"><span>◈</span><b>Casos</b><i id="b-cases"></i></button>
+⌥B  ·  ⌘1"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg></span><b>Hoy</b><i id="b-today"></i></button>
+      <button data-view="cases" class="nav" title="Casos: lo que necesita tu atención (Slack, Gmail, PRs), analizado por Claude con propuesta y dudas para decidir"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l1.5 3h5L16 13h5"/><path d="M5.5 5h13L21 13v6H3v-6z"/></svg></span><b>Casos</b><i id="b-cases"></i></button>
       <button data-view="threads" class="nav" title="Hilos: tus conversaciones de Claude Code, con búsqueda y filtro por fecha
-⌥H  ·  ⌘2"><span>✦</span><b>Hilos</b><i id="b-threads"></i></button>
+⌥H  ·  ⌘2"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H10l-5 4v-4H4z"/></svg></span><b>Hilos</b><i id="b-threads"></i></button>
       <button data-view="tasks" class="nav" title="Tareas: tus tareas vinculadas con hilos y PRs
-⌥T  ·  ⌘3"><span>☰</span><b>Tareas</b></button>
+⌥T  ·  ⌘3"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="m8 12.5 3 3 5-6"/></svg></span><b>Tareas</b></button>
       <button data-view="prs" class="nav" title="Pull requests: los tuyos y los que tenés que revisar
-⌥R  ·  ⌘4"><span>⑂</span><b>PRs</b><i id="b-prs"></i></button>
+⌥R  ·  ⌘4"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-4m2.500-3L11 7l2.5 3"/></svg></span><b>PRs</b><i id="b-prs"></i></button>
       <button data-view="slack" class="nav" title="Slack: mensajes pendientes de tu respuesta
-⌥S  ·  ⌘5"><span>#</span><b>Slack</b><i id="b-slack"></i></button>
-      <button data-view="time" class="nav" title="Tiempo: registrá y corregí tus horas por etiqueta"><span>◷</span><b>Tiempo</b></button>
+⌥S  ·  ⌘5"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4 7 20M17 4l-2 16M4.5 9h16M3.500 15h16"/></svg></span><b>Slack</b><i id="b-slack"></i></button>
+      <button data-view="time" class="nav" title="Tiempo: registrá y corregí tus horas por etiqueta"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/></svg></span><b>Tiempo</b></button>
       </div></div>
       <div class="nav-sec" data-sec="analysis"><button class="nav-group" aria-expanded="true">Análisis</button><div class="nav-items">
-      <button data-view="summary" class="nav" title="Resumen: standup y semanal con lo que entregaste, revisaste y registraste"><span>≡</span><b>Resumen</b></button>
-      <button data-view="metrics" class="nav" title="Métricas: en qué invertís el tiempo y dónde mejorar el proceso"><span>◔</span><b>Métricas</b></button>
+      <button data-view="summary" class="nav" title="Resumen: standup y semanal con lo que entregaste, revisaste y registraste"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h7M9 8h3"/></svg></span><b>Resumen</b></button>
+      <button data-view="metrics" class="nav" title="Métricas: en qué invertís el tiempo y dónde mejorar el proceso"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/></svg></span><b>Métricas</b></button>
       </div></div>
       <div id="side-links" class="nav-sec" data-sec="links" hidden><button class="nav-group" aria-expanded="true">Accesos rápidos</button><div class="nav-items"></div></div>
       <div class="spacer"></div>
-      <button data-view="settings" class="nav" title="Configuración: vincular GitHub, Mirror o Jira, Slack, Clockify y editar preferencias"><span>⚙</span><b>Config</b></button>
+      <div class="rail-foot">
+      <button data-view="settings" class="nav" title="Configuración: vincular GitHub, Mirror o Jira, Slack, Clockify y editar preferencias"><span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10m4 0h2M4 17h2m4 0h10"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></span><b>Config</b></button>
+      <button id="theme" class="tbtn" title="Cambiar entre tema claro y oscuro
+⌘⇧L"><svg class="ico sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.500v2M12 19.500v2M2.500 12h2M19.500 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M5.300 18.700l1.400-1.400M17.300 6.700l1.400-1.400"/></svg><svg class="ico moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button>
+      <button id="help-btn" class="tbtn" title="Ver todos los atajos de teclado
+?  o  ⌘/"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="6" width="19" height="12" rx="2.500"/><path d="M6 10h.010M10 10h.010M14 10h.010M18 10h.010M8 14h8"/></svg></button>
+      </div>
     </nav>
 
     <main id="main">
@@ -49,15 +54,11 @@
         <select id="sdays" title="Hasta cuánto tiempo atrás buscar en los hilos (por defecto 1 año)" hidden></select>
         <div id="stats" hidden></div><span class="spacer"></span>
         <div id="usage-widget" title="Consumo de Claude (ventana de 5 h y semanal): tocá para ver el detalle"></div>
-        <button id="refresh" class="btn ghost" title="Recarga hilos y PRs. En Slack y Tareas consulta con Claude y consume cuota
-⌘⇧R">↻ Actualizar</button>
         <div id="top-tools">
+          <button id="refresh" class="tbtn" aria-label="Actualizar" title="Recarga hilos y PRs. En Slack y Tareas consulta con Claude y consume cuota
+⌘⇧R"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-1.500 5.500M20 5v6h-6"/></svg></button>
           <button id="toggle-dock" class="tbtn" title="Mostrar u ocultar el panel de chat
-⌘B"><span>◧</span><b>Chat</b></button>
-          <button id="theme" class="tbtn" title="Cambiar entre tema claro y oscuro
-⌘⇧L"><span>☀</span><b>Tema</b></button>
-          <button id="help-btn" class="tbtn" title="Ver todos los atajos de teclado
-?  o  ⌘/"><span>⌨</span><b>Atajos</b></button>
+⌘B"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.500" y="4.500" width="17" height="15" rx="3"/><path d="M14.500 4.500v15"/></svg><b>Chat</b></button>
         </div>
       </header>
       <section id="content"></section>

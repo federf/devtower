@@ -19,7 +19,7 @@ const panel = document.body.appendChild(Object.assign(document.createElement('di
 const title = document.title;
 const draw = () => {
   const n = state.notifications;
-  bell.innerHTML = `<span>🔔</span>${n.unread ? `<i>${n.unread > 99 ? '99+' : n.unread}</i>` : ''}`;
+  bell.innerHTML = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21h4"/></svg>${n.unread ? `<i>${n.unread > 99 ? '99+' : n.unread}</i>` : ''}`;
   document.title = n.unread ? `(${n.unread}) ${title}` : title;
   if (!open) { panel.hidden = true; return; }
   panel.hidden = false;

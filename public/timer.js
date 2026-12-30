@@ -9,7 +9,7 @@ let busy = false;
 
 const el = document.createElement('div');
 el.id = 'timer';
-document.querySelector('#refresh')?.before(el); // topbar: between search and refresh
+document.querySelector('#top-tools')?.before(el); // topbar: left of the action buttons
 
 const postJson = async (url, body) => {
   const res = await api(url, body);

@@ -14,7 +14,7 @@ const L = { days: 1, entries: null, suggestions: [], err: '', draft: emptyDraft(
 
 const el = document.createElement('div');
 el.id = 'timer';
-document.querySelector('#refresh')?.before(el); // topbar: between search and refresh
+document.querySelector('#top-tools')?.before(el); // topbar: left of the action buttons
 
 const request = async (url, body) => {
   const res = await api(url, body);

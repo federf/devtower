@@ -519,3 +519,28 @@ button.nav-group::after { content: '⌄'; font-size: 12px; line-height: 1; trans
 #tsearch button:hover, #tsearch button.on { background: var(--panel2); }
 #tsearch span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #tsearch em { font-style: normal; color: var(--ok); }
+
+/* bars: line icons, the timer takes the free space, secondary actions live in the sidebar footer */
+.ico { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#rail .nav span { display: inline-flex; justify-content: center; }
+#rail .nav { height: 36px; }
+.nav-sec, .nav-items { gap: 3px; }
+.rail-acts { display: flex; align-items: center; }
+.rail-acts .tbtn { width: 30px; height: 30px; }
+.rail-foot { display: flex; align-items: center; gap: 2px; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
+#rail .rail-foot .nav { flex: 1; width: auto; min-width: 0; }
+#rail .spacer { display: none; }
+[data-theme="light"] #theme .sun, #theme .moon { display: none; }
+[data-theme="light"] #theme .moon { display: block; }
+#app.side-min .rail-acts, #app.side-min .rail-foot { flex-direction: column; }
+#app.side-min #rail .rail-foot .nav { flex: none; width: 100%; }
+#topbar { grid-template-columns: minmax(120px, 300px) auto minmax(0, 1fr) auto auto; height: 60px; gap: 12px; }
+#topbar #search { height: 36px; }
+#topbar #timer { grid-column: 3; justify-self: end; max-width: 560px; height: 38px; border-radius: 19px; padding: 0 16px 0 6px; }
+#timer .tbtn { border-radius: 50%; }
+#topbar #usage-widget { grid-column: 4; border: 0; background: none; padding: 0 4px; gap: 14px; }
+#topbar #usage-widget .uw-metric { width: 64px; grid-template-columns: auto 1fr; }
+#topbar #usage-widget:hover { background: var(--panel2); }
+#topbar #top-tools { grid-column: 5; gap: 4px; padding-left: 8px; border-left: 1px solid var(--line); }
+#topbar #refresh { grid-column: auto; width: 34px; padding: 0; }
+@media (max-width: 1000px) { .rail-acts { display: none; } .rail-foot { flex-direction: column; } #rail .rail-foot .nav { flex: none; width: 100%; } }

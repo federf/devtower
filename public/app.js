@@ -1137,7 +1137,6 @@ $('#search').addEventListener('input', syncRangeUi);
 const applyTheme = (t) => {
   document.documentElement.dataset.theme = t;
   store.set('theme', t);
-  $('#theme span').textContent = t === 'light' ? '☾' : '☀';
 };
 applyTheme(document.documentElement.dataset.theme || 'light');
 $('#theme').addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'));
