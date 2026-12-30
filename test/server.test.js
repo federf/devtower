@@ -17,7 +17,7 @@ test('HTTP lifecycle with isolated Claude history and no external services', asy
   const project = path.join(home, '.claude', 'projects', 'fixture');
   await fs.mkdir(path.join(app, 'public'), { recursive: true });
   await fs.mkdir(project, { recursive: true });
-  for (const name of ['server.js', 'thread-lifecycle.js', 'claude-errors.js', 'live-reload.js', 'integrations.js', 'config.js', 'secrets.js', 'settings.js', 'mirror.js', 'clockify.js', 'notify.js', 'summary.js', 'metrics.js', 'trends.js', 'workweek.js', 'gmail.js', 'gmail-imap.js', 'cases.js', 'package.json']) {
+  for (const name of ['server.js', 'thread-lifecycle.js', 'claude-errors.js', 'live-reload.js', 'integrations.js', 'config.js', 'secrets.js', 'settings.js', 'mirror.js', 'clockify.js', 'timelog.js', 'suggest.js', 'notify.js', 'summary.js', 'metrics.js', 'trends.js', 'workweek.js', 'gmail.js', 'gmail-imap.js', 'cases.js', 'package.json']) {
     if (name === 'server.js') {
       const original = await fs.readFile(path.join(source, name), 'utf8');
       const guarded = original.replace("import { spawn, execFile } from 'node:child_process';",
@@ -200,6 +200,11 @@ test('HTTP lifecycle with isolated Claude history and no external services', asy
     assert.equal(clock.status, 503);
     assert.equal(clock.data.code, 'token_missing');
     assert.equal((await request('/api/clockify/start', { description: '' })).status, 400);
+    assert.equal((await request('/api/time/start', { label: 'nope' })).status, 400);
+    assert.equal((await request('/api/time/start', { label: 'meeting', description: 'daily' })).data.running.project, 'Meeting');
+    assert.equal((await request('/api/time/stop', {})).status, 200);
+    assert.equal((await request('/api/time/entries?days=7')).data.entries.length, 1);
+    assert.equal((await request('/api/time/suggestions')).status, 200);
   });
 
   await t.test('streaming chat reports the same human-readable limit', async () => {

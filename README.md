@@ -18,7 +18,8 @@ datos a ningún servidor propio. La IA (Claude Code) se usa **solo cuando la ped
 | **Hilos** | Tus conversaciones de Claude Code por proyecto | Continuar, archivar, borrar |
 | **⌘K** | Accesos rápidos: vistas, tus links (CI, logs, APM…), tickets | — |
 | **🔔** | Lo que espera tu respuesta: Slack, comentarios de Jira, cambios pedidos o CI rojo en tus PRs, reviews pedidas, master roto, hilos de Claude que terminaron. También como notificación de macOS | Ir directo al mensaje, PR o hilo |
-| **Clockify** | Timer siempre visible, ▶ por tarea, tus bloques de tiempo frecuentes | Iniciar, pausar, reanudar |
+| **Tiempo** (propio) | Timer y vista para registrar horas con etiquetas (desarrollo, tarea, investigación, meeting, pull reviews); se guarda en `~/.config/devtower/timelog.json` | Iniciar, pausar, agregar, editar, borrar, confirmar sugerencias armadas con tus mensajes a Claude |
+| **Clockify** (opcional, reemplaza al propio) | Timer siempre visible, ▶ por tarea, tus bloques de tiempo frecuentes | Iniciar, pausar, reanudar |
 
 Todo es opcional: si no usás Slack o Jira, esas partes quedan vacías y el resto funciona.
 

@@ -4,7 +4,7 @@ const C = window.cockpit;
 const { state, api, esc, $, setView } = C;
 
 const TICKET_RE = /^\s*([a-z][a-z0-9]{1,9}-\d{1,7})\s*$/i;
-const VIEWS = [['today', 'Hoy', '◎'], ['cases', 'Casos', '◈'], ['tasks', 'Tareas', '☰'], ['prs', 'Pull requests', '⑂'], ['slack', 'Slack', '#'], ['threads', 'Hilos', '✦'], ['summary', 'Resumen', '≡'], ['metrics', 'Métricas', '◔']];
+const VIEWS = [['today', 'Hoy', '◎'], ['cases', 'Casos', '◈'], ['tasks', 'Tareas', '☰'], ['prs', 'Pull requests', '⑂'], ['slack', 'Slack', '#'], ['threads', 'Hilos', '✦'], ...(window.DEVTOWER?.providers?.clockify ? [] : [['time', 'Tiempo', '◷']]), ['summary', 'Resumen', '≡'], ['metrics', 'Métricas', '◔']];
 
 let links = [];
 const pal = { q: '', sel: 0, items: [] };

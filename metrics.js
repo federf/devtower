@@ -153,7 +153,7 @@ export const buildMetrics = ({ range, entries = [], prs = [], tasks = [], prsTot
   const recurring = [...untracked.values()].map((u) => ({ ...u, hours: round1(u.hours) })).sort((a, b) => b.hours - a.hours).slice(0, 6);
   const unticketed = sum(logged.filter((e) => !e.ticket));
   const meetings = sum(logged.filter((e) => MEETING.test(e.project || '')));
-  const reviews = sum(logged.filter((e) => REVIEW.test(e.project || '')));
+  const reviews = sum(logged.filter((e) => REVIEW.test(`${e.project || ''} ${e.description || ''}`)));
   const avgPerDay = worked.length ? total / worked.length : 0;
   const ticketsPerDay = ticketDays.length ? ticketDays.reduce((s, d) => s + d.tickets.size, 0) / ticketDays.length : 0;
 

@@ -300,10 +300,10 @@ const renderStats = () => {
 };
 
 const render = () => {
-  if (document.activeElement?.matches?.('.reply textarea, .settings-view input, .settings-view select')
+  if (document.activeElement?.matches?.('.reply textarea, .settings-view input, .settings-view select, .time-view input, .time-view select')
     || document.querySelector('.kcard.dragging')) { state.dirty = true; return; }
   $$('#rail .nav[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === state.view));
-  $('#view-title').textContent = { today: 'Hoy', cases: 'Casos', threads: 'Hilos', tasks: 'Tareas', prs: 'Pull requests', slack: 'Slack pendientes', summary: 'Resumen', metrics: 'Métricas', settings: 'Configuración' }[state.view] || 'devtower';
+  $('#view-title').textContent = { today: 'Hoy', cases: 'Casos', threads: 'Hilos', tasks: 'Tareas', prs: 'Pull requests', slack: 'Slack pendientes', summary: 'Resumen', metrics: 'Métricas', time: 'Tiempo', settings: 'Configuración' }[state.view] || 'devtower';
   document.body.dataset.view = state.view;
   syncRangeUi();
   renderStats();
@@ -1449,7 +1449,7 @@ const stepThread = (dir) => {
   if (next) openThread(next.id);
 };
 
-const VIEWS = ['today', 'cases', 'threads', 'tasks', 'prs', 'slack', 'summary', 'metrics'];
+const VIEWS = ['today', 'cases', 'threads', 'tasks', 'prs', 'slack', ...(window.DEVTOWER?.providers?.clockify ? [] : ['time']), 'summary', 'metrics'];
 const stepView = (dir) => setView(VIEWS[(VIEWS.indexOf(state.view) + dir + VIEWS.length) % VIEWS.length]);
 const stepPrTab = (dir) => {
   const tabs = ['mine', 'toReview', 'reviewed'];

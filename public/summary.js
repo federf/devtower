@@ -1,4 +1,4 @@
-// Resumen: standup (último día hábil) y semanal, armados con PRs, Jira y Clockify. Texto copiable para Slack.
+// Resumen: standup (último día hábil) y semanal, armados con PRs, tareas y tus horas. Texto copiable para Slack.
 // Relies on window.cockpit exposed by app.js.
 const C = window.cockpit;
 const { state, api, esc } = C;
@@ -59,7 +59,7 @@ const prLine = (p) => `<div class="tk-pr"><span class="tag ok">mergeado</span><a
 const ticketCard = (t) => `<article class="tk ${t.statusCategory === 'done' ? 'done' : ''}">
   <header><a class="lnk" target="_blank" href="${esc(t.url || '#')}">${esc(t.key)}</a><span class="clip">${esc(t.summary || 'Sin movimiento en ' + trk())}</span>
     ${t.status ? `<span class="tag ${t.statusCategory === 'done' ? 'ok' : t.statusCategory === 'indeterminate' ? 'info' : ''}">${esc(t.status)}</span>` : ''}
-    ${t.hours ? `<b class="tk-h" title="Horas registradas en Clockify">${hrs(t.hours)}</b>` : ''}</header>
+    ${t.hours ? `<b class="tk-h" title="Horas registradas">${hrs(t.hours)}</b>` : ''}</header>
   ${t.prs.map(prLine).join('')}</article>`;
 
 const taskLine = (t, note = '') => `<div class="tk-pr"><a class="lnk" target="_blank" href="${esc(t.url || '#')}">${esc(t.key)}</a><span class="clip">${esc(t.summary)}</span>${note}</div>`;
@@ -104,7 +104,7 @@ C.renderers.summary = () => {
       ${kpi(d.prs.length, 'PRs mergeados')}
       ${kpi(s.reviewed.length, 'revisiones')}
       ${kpi(s.tasks.done.length, 'tareas cerradas')}
-      ${kpi(hrs(s.hours.total), 'horas en Clockify')}
+      ${kpi(hrs(s.hours.total), 'horas registradas')}
       ${s.kind === 'week' ? kpi(hrs(d.leadHours), 'mediana abrir → merge') : ''}
     </div>
     ${block('En curso', s.tasks.inProgress, (t) => taskLine(t))}

@@ -16,6 +16,8 @@ import { CONFIG_DIR, loadConfig, publicConfig } from './config.js';
 import { createSettings } from './settings.js';
 import { createMirror } from './mirror.js';
 import { createClockify } from './clockify.js';
+import { createTimelog } from './timelog.js';
+import { buildSuggestions } from './suggest.js';
 import { createNotifier } from './notify.js';
 import { buildMetrics, rangeFor } from './metrics.js';
 import { buildTrends, dayStr, weeksFor } from './trends.js';
@@ -42,6 +44,9 @@ const REFRESH_MS = 5 * 60_000;
 const providerOn = (name) => Boolean(loadConfig().providers?.[name]?.enabled);
 const gated = (name, read) => (name === 'clockify' && !providerOn('clockify') ? null : read(name));
 const clockify = createClockify({ readSecret: process.env.DEVTOWER_KEYCHAIN === '0' ? async () => null : (name) => gated(name, readSecret), ticketPattern: CONFIG.jira.ticketPattern });
+// hours come from Clockify when that integration is on, otherwise from devtower's own log
+const timelog = createTimelog({ file: path.join(CONFIG_DIR, 'timelog.json'), ticketPattern: CONFIG.jira.ticketPattern });
+const timeSource = () => (providerOn('clockify') ? clockify : timelog);
 const notifier = createNotifier({ readJson: (...a) => readJsonFile(...a), writeJson: (...a) => writeJsonFile(...a), prefs: () => CONFIG.notify,
   appUrl: `http://localhost:${PORT}` });
 const settings = createSettings({ loadConfig, forget: () => { direct.forget(); clockify.forget(); mirrorClient?.api.forget(); }, gh: process.env.GH_BIN || 'gh' });
@@ -220,6 +225,46 @@ const parseLines = async (file, { skipBig = false } = {}) => {
       out.push(JSON.parse(line));
     } catch {
       /* partial line while the session is being written */
+    }
+  }
+  return out;
+};
+
+// the prompts the user typed since `from`, tagged with the task each thread belongs to
+const promptCache = new Map();
+const threadPrompts = async (file, id) => {
+  const prompts = [];
+  let title = ''; let branch = '';
+  for (const l of await parseLines(file, { skipBig: true })) {
+    if (l.isSidechain) continue;
+    if (l.type === 'custom-title' && l.customTitle) title = l.customTitle;
+    if (l.type !== 'user' || l.isMeta) continue;
+    if (String(l.entrypoint || '').startsWith('sdk')) return []; // headless runs are not the user working
+    const text = humanText(l.message?.content);
+    const at = Date.parse(l.timestamp);
+    if (text === '' || !Number.isFinite(at)) continue;
+    if (l.gitBranch && l.gitBranch !== 'HEAD') branch = l.gitBranch;
+    prompts.push({ at, text });
+  }
+  if (!prompts.length || prompts[0].text.startsWith('<scheduled-task')) return [];
+  title ||= prompts[0].text.split('\n')[0].slice(0, 90);
+  const ticket = [branch, title, ...prompts.map((p) => p.text)].join(' ').match(TICKET_RE)?.[0] || '';
+  return prompts.map(({ at }) => ({ at, key: ticket || id, ticket, title }));
+};
+const promptsSince = async (from) => {
+  const out = [];
+  for (const dir of await fsp.readdir(PROJECTS_DIR).catch(() => [])) {
+    for (const f of await fsp.readdir(path.join(PROJECTS_DIR, dir)).catch(() => [])) {
+      if (!f.endsWith('.jsonl')) continue;
+      const file = path.join(PROJECTS_DIR, dir, f);
+      const st = await fsp.stat(file).catch(() => null);
+      if (!st || st.mtimeMs < from) continue;
+      let hit = promptCache.get(file);
+      if (hit?.mtimeMs !== st.mtimeMs) {
+        hit = { mtimeMs: st.mtimeMs, prompts: await threadPrompts(file, f.slice(0, -6)).catch(() => []) };
+        promptCache.set(file, hit);
+      }
+      out.push(...hit.prompts.filter((p) => p.at >= from));
     }
   }
   return out;
@@ -1005,12 +1050,13 @@ const clockifyEntry = (b = {}) => {
   return { description, projectId: CLOCKIFY_ID.test(String(b.projectId || '')) ? b.projectId : '',
     tagIds: (Array.isArray(b.tagIds) ? b.tagIds : []).filter((t) => CLOCKIFY_ID.test(String(t))).slice(0, 20), billable: Boolean(b.billable) };
 };
-const startTaskTimer = async (key) => {
+const findTask = async (key) => {
   const issueKey = assertJiraKey(key);
   const cached = (await readJiraCache({ items: [] })).items.find((i) => i.key === issueKey);
   const full = (await providerOf(issueKey)) === 'mirror' ? await mirror().issue(issueKey).catch(() => null) : await direct.jira.issue(issueKey).catch(() => null);
-  return clockify.start(await clockify.taskEntry({ key: issueKey, summary: full?.summary || cached?.summary || '', type: full?.type || cached?.type || '', labels: full?.labels || [] }));
+  return { key: issueKey, summary: full?.summary || cached?.summary || '', type: full?.type || cached?.type || '', labels: full?.labels || [] };
 };
+const startTaskTimer = async (key) => clockify.start(await clockify.taskEntry(await findTask(key)));
 
 // ------------------------------------------------------------------ Slack
 
@@ -1168,7 +1214,7 @@ const loadMetrics = async (days) => {
     guard('GitHub', mergedPrs()),
     guard('Jira', jiraOn ? direct.jira.resolvedSince(day(range.from)) : Promise.resolve([])),
     guard('Jira (en curso)', jiraOn ? direct.jira.inProgress() : Promise.resolve([])),
-    guard('Clockify', clockify.entries(range.from, range.to)),
+    guard('Tiempo', timeSource().entries(range.from, range.to)),
   ]);
   // WIP counts what belongs to the active sprint: assigned to it, or due inside its dates
   const cachedItems = (await jiraCache({ items: [] })).items || [];
@@ -1200,7 +1246,7 @@ const loadTrends = async (weeksParam, force = false) => {
   const [prs, tasks, entries] = await Promise.all([
     guard('GitHub', mergedPrs()),
     guard('Jira', (await direct.has('jira')) ? direct.jira.resolvedSince(dayStr(from), 4) : Promise.resolve([])),
-    guard('Clockify', clockify.entriesBetween(from, to)),
+    guard('Tiempo', timeSource().entriesBetween(from, to)),
   ]);
   if (tasks.length >= 400) warnings.push('Jira: se muestran las últimas 400 tareas cerradas; las semanas más viejas pueden estar incompletas.');
   const data = { ...buildTrends({ weeks, entries, prs, tasks, workweek }), warnings };
@@ -1246,7 +1292,7 @@ const loadSummary = async (kind, force) => {
     github().catch((e) => { warnings.push(`GitHub: ${e.message}`); return { merged: [], reviewed: [], open: [], requested: [] }; }),
     guard('Jira', hasJira ? direct.jira.changedByMe(w.from, w.to) : Promise.resolve([])),
     guard('Jira (abiertas)', hasJira ? direct.jira.open() : Promise.resolve([])),
-    guard('Clockify', clockify.entries(w.from, w.to)),
+    guard('Tiempo', timeSource().entries(w.from, w.to)),
   ]);
   const data = { ...buildSummary({ window: w, merged: gh.merged, reviewed: gh.reviewed, tasks, open, openPrs: gh.open, reviewRequests: gh.requested, entries, ticketPattern: CONFIG.jira.ticketPattern }), warnings };
   data.markdown = toMarkdown(data);
@@ -1636,6 +1682,27 @@ const server = http.createServer(async (req, res) => {
       return json(res, await notifier.list());
     }
     if (req.method === 'POST' && p === '/api/notifications/test') return json(res, await notifier.test());
+    if (req.method === 'GET' && p === '/api/time') return json(res, await timelog.status());
+    if (req.method === 'GET' && p === '/api/time/entries') {
+      const days = [7, 28, 90].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 7;
+      return json(res, { entries: await timelog.entries(rangeFor(days).from, Date.now()) });
+    }
+    if (req.method === 'GET' && p === '/api/time/suggestions') {
+      const { from } = rangeFor(7);
+      return json(res, { suggestions: buildSuggestions({ prompts: await promptsSince(from), busy: await timelog.busy() }) });
+    }
+    if (req.method === 'POST' && p.startsWith('/api/time/')) {
+      const body = await readBody(req);
+      let result;
+      if (p === '/api/time/start') result = { running: body.key ? await timelog.startTask(await findTask(body.key)) : await timelog.start(body) };
+      else if (p === '/api/time/stop') { await timelog.stop(); result = { ok: true }; }
+      else if (p === '/api/time/entries') result = { entry: await timelog.save(body) };
+      else if (p === '/api/time/dismiss') { await timelog.dismiss(body); result = { ok: true }; }
+      else if (p === '/api/time/entries/delete') { await timelog.remove(String(body.id)); result = { ok: true }; }
+      else return json(res, { error: 'No existe' }, 404);
+      summaryCache.clear(); trendsCache.clear(); // both include hours
+      return json(res, result);
+    }
     if (req.method === 'GET' && p === '/api/clockify') return json(res, await clockify.status());
     if (req.method === 'POST' && p === '/api/clockify/start') {
       const body = await readBody(req);

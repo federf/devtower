@@ -88,7 +88,7 @@ const ABOUT = {
   },
   clockify: {
     what: 'Registro de horas: iniciar, pausar y cortar el timer de una tarea y usar tus bloques de tiempo recurrentes.',
-    details: ['Necesita tu API key personal de Clockify.', 'El timer por tarea está en desarrollo: por ahora solo se vincula la cuenta.'],
+    details: ['Necesita tu API key personal de Clockify.', 'Con la integración desactivada, devtower usa su registro de tiempo propio (vista Tiempo).'],
   },
   google: {
     what: 'Correo en Hoy y Casos: los hilos de Gmail de los últimos 7 días que esperan tu respuesta (no leídos, destacados o importantes; sin promociones ni redes).',

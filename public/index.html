@@ -29,6 +29,7 @@
 ⌥R  ·  ⌘4"><span>⑂</span><b>PRs</b><i id="b-prs"></i></button>
       <button data-view="slack" class="nav" title="Slack: mensajes pendientes de tu respuesta
 ⌥S  ·  ⌘5"><span>#</span><b>Slack</b><i id="b-slack"></i></button>
+      <button data-view="time" class="nav" title="Tiempo: registrá y corregí tus horas por etiqueta"><span>◷</span><b>Tiempo</b></button>
       </div></div>
       <div class="nav-sec" data-sec="analysis"><button class="nav-group" aria-expanded="true">Análisis</button><div class="nav-items">
       <button data-view="summary" class="nav" title="Resumen: standup y semanal con lo que entregaste, revisaste y registraste"><span>≡</span><b>Resumen</b></button>
@@ -124,7 +125,12 @@ Esc">■ Detener</button>
   <script src="/metrics.js" type="module"></script>
   <script src="/settings.js" type="module"></script>
   <script src="/board-dnd.js" type="module"></script>
-  <script src="/timer.js" type="module"></script>
+  <script type="module">
+    // one time tracker at a time: Clockify if that integration is on, otherwise devtower's own log
+    const clockify = window.DEVTOWER?.providers?.clockify;
+    if (clockify) document.querySelector('#rail [data-view="time"]').hidden = true;
+    import(clockify ? '/timer.js' : '/timelog.js');
+  </script>
   <script src="/notifications.js" type="module"></script>
   <script src="/limits.js" type="module"></script>
   <script src="/live-reload.js" type="module"></script>
